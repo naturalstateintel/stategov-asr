@@ -1,0 +1,24 @@
+# systemd USER unit: the live record loop on self-hosted ASR worker.
+# Builds record transcripts from the live capture for hearings the live service
+# heard (legtrack_media.live_handoff), running the ASR on this box (--host local)
+# and writing to the prod media DB. Shares the stategov-transcribe clone and env
+# file; LIVE_FEED_URL in that env file turns it on. Never put secrets here.
+# Install: see README.md ("Live record").
+[Unit]
+Description=StateGov live record loop (live words, ASR only for the gaps)
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/stategov-transcribe/transcribe.env
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=%h/Projects/stategov-transcribe/modules/media
+ExecStart=/bin/bash -c 'exec > >(tee -a %h/stategov-asr/logs/live-handoff.log) 2>&1; exec .venv/bin/python -m legtrack_media.live_handoff --loop --host local'
+MemoryMax=16G
+Nice=10
+Restart=always
+RestartSec=300
+
+[Install]
+WantedBy=default.target

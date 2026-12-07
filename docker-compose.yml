@@ -1,0 +1,47 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: stategov
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stategov}
+      POSTGRES_DB: stategov_media
+    volumes:
+      - asr_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stategov -d stategov_media"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  asr-api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${PORT:-8001}:8001"
+    environment:
+      PORT: "8001"
+      DATABASE_URL: "postgresql+asyncpg://stategov:${POSTGRES_PASSWORD:-stategov}@postgres:5432/stategov_media"
+      PLATFORM_API_BASE: "${PLATFORM_API_BASE:-http://host.docker.internal:8000}"
+      ADMIN_EMAILS: "${ADMIN_EMAILS:-admin@example.org}"
+      SWIPE_OWNER_EMAILS: "${SWIPE_OWNER_EMAILS:-admin@example.org}"
+      BUNNY_CDN_BASE: "${BUNNY_CDN_BASE:-}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+    command: ["sh", "-c", "alembic upgrade head && uvicorn legtrack_media.main:app --host 0.0.0.0 --port 8001"]
+
+  asr-worker:
+    build: .
+    profiles: ["worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgresql+asyncpg://stategov:${POSTGRES_PASSWORD:-stategov}@postgres:5432/stategov_media"
+      PLATFORM_API_BASE: "${PLATFORM_API_BASE:-http://host.docker.internal:8000}"
+      ASSEMBLYAI_API_KEY: "${ASSEMBLYAI_API_KEY:-}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+    command: ["python", "-m", "legtrack_media.worker"]
+
+volumes:
+  asr_pgdata:

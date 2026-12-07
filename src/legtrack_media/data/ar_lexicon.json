@@ -1,0 +1,804 @@
+{
+  "source": "AR BLR Legislative Drafting Manual",
+  "generated": "2026-06-05",
+  "agencies": [
+    {
+      "name": "Administrative Rules Review Section"
+    },
+    {
+      "name": "Agricultural Council of Arkansas"
+    },
+    {
+      "name": "Arkansas Bureau of Legislative Research",
+      "acronym": "BLR"
+    },
+    {
+      "name": "Arkansas Code Revision Commission"
+    },
+    {
+      "name": "Arkansas Crime Information Center"
+    },
+    {
+      "name": "Arkansas Department of Environmental Quality",
+      "acronym": "ADEQ"
+    },
+    {
+      "name": "Arkansas Department of Transportation"
+    },
+    {
+      "name": "Arkansas Fair Housing Commission"
+    },
+    {
+      "name": "Arkansas Game and Fish Commission",
+      "acronym": "AGFC"
+    },
+    {
+      "name": "Arkansas Legislative Council",
+      "acronym": "ALC"
+    },
+    {
+      "name": "Arkansas Lottery Commission"
+    },
+    {
+      "name": "Arkansas Natural Resources Commission"
+    },
+    {
+      "name": "Arkansas Osteopathic Medical Association"
+    },
+    {
+      "name": "Arkansas Public Service Commission"
+    },
+    {
+      "name": "Arkansas State Board of Dental Examiners"
+    },
+    {
+      "name": "Arkansas State Dental Association"
+    },
+    {
+      "name": "Arkansas State Highway and Transportation Department"
+    },
+    {
+      "name": "Arkansas State Hospital"
+    },
+    {
+      "name": "Arkansas State Library"
+    },
+    {
+      "name": "Arkansas State Medical Board"
+    },
+    {
+      "name": "Arkansas Supreme Court"
+    },
+    {
+      "name": "Board of Trustees of Arkansas State University"
+    },
+    {
+      "name": "Board of Trustees of Henderson State University"
+    },
+    {
+      "name": "Board of Trustees of the University of Arkansas"
+    },
+    {
+      "name": "Budget and Fiscal Review Section"
+    },
+    {
+      "name": "Bureau of Legislative Research",
+      "acronym": "BLR"
+    },
+    {
+      "name": "Center for Arkansas Legal Services"
+    },
+    {
+      "name": "Department of Aeronautics"
+    },
+    {
+      "name": "Department of Arkansas State Police"
+    },
+    {
+      "name": "Department of Corrections"
+    },
+    {
+      "name": "Department of Finance and Administration",
+      "acronym": "DFA"
+    },
+    {
+      "name": "Department of Health"
+    },
+    {
+      "name": "Department of Human Services",
+      "acronym": "DHS"
+    },
+    {
+      "name": "Department of Information Systems",
+      "acronym": "DIS"
+    },
+    {
+      "name": "Department of Workforce Services",
+      "acronym": "DWS"
+    },
+    {
+      "name": "Division of Aeronautics"
+    },
+    {
+      "name": "Division of Arkansas State Police"
+    },
+    {
+      "name": "Division of Career and Technical Education"
+    },
+    {
+      "name": "Division of Elementary and Secondary Education"
+    },
+    {
+      "name": "Division of Higher Education"
+    },
+    {
+      "name": "Division of Workforce Services",
+      "acronym": "DWS"
+    },
+    {
+      "name": "Federal Aviation Administration",
+      "acronym": "FAA"
+    },
+    {
+      "name": "Federal Bureau of Investigation"
+    },
+    {
+      "name": "Federal Transit Commission"
+    },
+    {
+      "name": "General Assembly"
+    },
+    {
+      "name": "General Assembly of the State of Arkansas"
+    },
+    {
+      "name": "Internal Revenue Service"
+    },
+    {
+      "name": "Joint Budget Committee"
+    },
+    {
+      "name": "Legal Aid of Arkansas"
+    },
+    {
+      "name": "Legal Division of the Bureau of Legislative Research"
+    },
+    {
+      "name": "Legal Research and Drafting Section"
+    },
+    {
+      "name": "Legal Services Division"
+    },
+    {
+      "name": "Legislative Council"
+    },
+    {
+      "name": "National Conference of Commissioners on Uniform State Laws"
+    },
+    {
+      "name": "National Institute of Standards and Technology",
+      "acronym": "NIST"
+    },
+    {
+      "name": "Office of Emergency Services",
+      "acronym": "OES"
+    },
+    {
+      "name": "Office of Motor Vehicles"
+    },
+    {
+      "name": "Policy Making Subcommittee of Legislative Council"
+    },
+    {
+      "name": "Social Security Administration"
+    },
+    {
+      "name": "State Board of Education"
+    },
+    {
+      "name": "State Board of Workforce Education"
+    },
+    {
+      "name": "State Plant Board"
+    },
+    {
+      "name": "Statutory Review Section"
+    },
+    {
+      "name": "Statutory Review Section of the Bureau of Legislative Research"
+    },
+    {
+      "name": "United States Department of Education"
+    },
+    {
+      "name": "United States Environmental Protection Agency"
+    },
+    {
+      "name": "University of Arkansas School of Law"
+    },
+    {
+      "name": "Workers' Compensation Commission"
+    }
+  ],
+  "officerTitles": [
+    "Attorney General",
+    "Auditor of State",
+    "Bill Custodian",
+    "Calendar Clerk",
+    "Chairman of the Senate Rules Committee",
+    "Chief Clerk of the House",
+    "Chief Clerk of the Senate",
+    "Chief Fiscal Officer of the State",
+    "Cochairs of the Legislative Council",
+    "Code Revisor",
+    "Commissioner of State Lands",
+    "Director of the Bureau of Legislative Research",
+    "Director of the Division of Workforce Services",
+    "Governor",
+    "House Bill Clerk",
+    "ISP Numbering Clerk",
+    "ISP/IR Numbering Clerk",
+    "Lieutenant Governor",
+    "President Pro Tempore",
+    "President Pro Tempore of the Senate",
+    "Secretary of Labor",
+    "Secretary of State",
+    "Secretary of the Department of Aeronautics",
+    "Secretary of the Legislative Council",
+    "Senate Bill Clerk",
+    "Senate Chairperson of the Joint Budget Committee",
+    "Speaker of the House",
+    "Speaker of the House of Representatives",
+    "State Veterinarian",
+    "Treasurer of State"
+  ],
+  "acronyms": [
+    {
+      "abbr": "A.C.A.",
+      "expansion": "Arkansas Code Annotated"
+    },
+    {
+      "abbr": "ADEQ",
+      "expansion": "Arkansas Department of Environmental Quality"
+    },
+    {
+      "abbr": "AIDS",
+      "expansion": "Acquired Immunodeficiency Syndrome"
+    },
+    {
+      "abbr": "ALC",
+      "expansion": "Arkansas Legislative Council"
+    },
+    {
+      "abbr": "Ark. App.",
+      "expansion": "Arkansas Court of Appeals Reporter"
+    },
+    {
+      "abbr": "Ark. Const.",
+      "expansion": "Arkansas Constitution"
+    },
+    {
+      "abbr": "BLR",
+      "expansion": "Bureau of Legislative Research"
+    },
+    {
+      "abbr": "C.F.R.",
+      "expansion": "Code of Federal Regulations"
+    },
+    {
+      "abbr": "CST",
+      "expansion": "central standard time"
+    },
+    {
+      "abbr": "DDSSA",
+      "expansion": "Division of Developmental Disabilities Services of Arkansas"
+    },
+    {
+      "abbr": "DFA",
+      "expansion": "Department of Finance and Administration"
+    },
+    {
+      "abbr": "DIS",
+      "expansion": "Department of Information Systems"
+    },
+    {
+      "abbr": "DNA",
+      "expansion": "deoxyribonucleic acid"
+    },
+    {
+      "abbr": "DST",
+      "expansion": "daylight saving time"
+    },
+    {
+      "abbr": "DWS",
+      "expansion": "Department of Workforce Services"
+    },
+    {
+      "abbr": "EDT",
+      "expansion": "eastern daylight time"
+    },
+    {
+      "abbr": "Ex. Sess.",
+      "expansion": "Extraordinary Session"
+    },
+    {
+      "abbr": "GMT",
+      "expansion": "Greenwich mean time"
+    },
+    {
+      "abbr": "HB",
+      "expansion": "House Bill"
+    },
+    {
+      "abbr": "HR",
+      "expansion": "House Resolution"
+    },
+    {
+      "abbr": "HVACR",
+      "expansion": "heating, ventilation, air conditioning, and refrigeration"
+    },
+    {
+      "abbr": "Init. M.",
+      "expansion": "Initiated Measure"
+    },
+    {
+      "abbr": "IR",
+      "expansion": "Interim Resolution"
+    },
+    {
+      "abbr": "ISP",
+      "expansion": "Interim Study Proposal"
+    },
+    {
+      "abbr": "Leg. Drafting Man.",
+      "expansion": "Legislative Drafting Manual"
+    },
+    {
+      "abbr": "MST",
+      "expansion": "mountain standard time"
+    },
+    {
+      "abbr": "NAICS",
+      "expansion": "North American Industry Classification System"
+    },
+    {
+      "abbr": "NIST",
+      "expansion": "National Institute of Standards and Technology"
+    },
+    {
+      "abbr": "OES",
+      "expansion": "Office of Emergency Services"
+    },
+    {
+      "abbr": "PST",
+      "expansion": "Pacific standard time"
+    },
+    {
+      "abbr": "Pub. L. No.",
+      "expansion": "Public Law Number"
+    },
+    {
+      "abbr": "Rev. Stat.",
+      "expansion": "Revised Statutes"
+    },
+    {
+      "abbr": "SB",
+      "expansion": "Senate Bill"
+    },
+    {
+      "abbr": "SI",
+      "expansion": "International System of Units"
+    },
+    {
+      "abbr": "SR",
+      "expansion": "Senate Resolution"
+    },
+    {
+      "abbr": "TNT",
+      "expansion": "trinitrotoluene"
+    },
+    {
+      "abbr": "TRICARE",
+      "expansion": "federal military health care program"
+    },
+    {
+      "abbr": "U.S.C.",
+      "expansion": "United States Code"
+    }
+  ],
+  "citationFormats": [
+    "15 U.S.C. § 1601, as it existed on January 1, 2019",
+    "16 C.F.R. § 444, as it existed on January 1, 2019",
+    "226 Ark. 768, 294 S.W.2d 62 (1956)",
+    "[Year] [Session] Ex. Sess. (e.g., 1989 3rd Ex. Sess.)",
+    "A.C.A. § 1-2-3",
+    "A.C.A. § 10-2-115(c)",
+    "A.C.A. § [Title]-[Chapter]-[Section]",
+    "Act 12 of 1999",
+    "Act 962 of 2009",
+    "Act [number], [year] (e.g., Act 458, 1959)",
+    "Act N of YYYY, § N",
+    "Acts 1969, No. 50, § 46",
+    "Acts 1987, No. 48",
+    "Acts 2003 (2nd Ex. Sess.), No. 107",
+    "Acts [year], No. [number] (e.g., Acts 2003 (2nd Ex. Sess.), No. 107)",
+    "Acts [year], No. [number], § [section]",
+    "Adkins v. State, 371 Ark. 159 (2007)",
+    "Amendment [#] to the Arkansas Constitution",
+    "Amendment NN, § N",
+    "Ark. Code Ann. § X-X-XXX",
+    "Ark. Code § X-X-XXX",
+    "Ark. Code §§ X-X-XXX — X-X-XXX",
+    "Ark. Const. Art. N, § N",
+    "Ark. Const., Art. 5, § 1 (Arkansas Constitution citation)",
+    "Ark. Const., Article 5, § 19",
+    "Ark. Const., Article 5, § 5",
+    "Arkansas Administrative Procedure Act, § 25-15-201 et seq.",
+    "Arkansas Attorney General Opinion No. XXXX-XXX",
+    "Arkansas Code section: A.C.A. § 1-2-113",
+    "Arkansas Code Title [#], Chapter [#]",
+    "Arkansas Code Title [#], Chapter [#], Subchapter [#]",
+    "Arkansas Code § 1-1-101",
+    "Arkansas Code § 1-2-101(a)",
+    "Arkansas Code § 10-3-203",
+    "Arkansas Code § 10-3-203(3)",
+    "Arkansas Code § 10-3-313",
+    "Arkansas Code § 19-10-212",
+    "Arkansas Code § 19-5-11",
+    "Arkansas Code § 19-5-12",
+    "Arkansas Code § 19-5-1227(c) and (d)",
+    "Arkansas Code § 19-6-8",
+    "Arkansas Code § 25-16-902",
+    "Arkansas Code § 25-19-105(b)(7)",
+    "Arkansas Code § 26-35-201",
+    "Arkansas Code § 26-52-902(c)",
+    "Arkansas Code § 26-53-148",
+    "Arkansas Code § 5-2-202",
+    "Arkansas Code § 7-9-201 et seq.",
+    "Arkansas Code § 8-5-902",
+    "Arkansas Code § [title]-[chapter]-[section]",
+    "Arkansas Code § [Title]-[Chapter]-[Section] (e.g., § 19-6-801)",
+    "Arkansas Code § [Title]-[Chapter]-[Section] et seq. (e.g., § 19-6-801 et seq.)",
+    "Arkansas Code § X-X-XXX",
+    "Arkansas Code § X-X-XXX (e.g., Arkansas Code § 1-2-117)",
+    "Arkansas Code §§ 25-16-903 – 25-16-906",
+    "Arkansas Code §§ 5-4-201 and 5-4-401",
+    "Arkansas Code §§ [section] – [section]",
+    "Arkansas Code §§ [title]-[chapter]-[section] and [title]-[chapter]-[section]",
+    "Arkansas Code §§ [title]-[chapter]-[section] through [title]-[chapter]-[section]",
+    "Arkansas Code §§ [title]-[chapter]-[section] – [title]-[chapter]-[section]",
+    "Arkansas Code §§ X-X-XXX through X-X-XXX (range)",
+    "Arkansas Constitution, Amendment [number], § [number] (e.g., Amendment 70, § 1(b))",
+    "Arkansas Constitution, Article 12, § 8",
+    "Arkansas Constitution, Article 19, § 13",
+    "Arkansas Constitution, Article [#], § [#]",
+    "Arkansas Court of Appeals: Greenway Equipment, Inc. v. Johnson, 2020 Ark. App. 336",
+    "Arkansas Court of Appeals: Hamilton v. State, 97 Ark. App. 172 (2006)",
+    "Arkansas Gross Receipts Act of 1941, § 26-52-101 et seq.",
+    "Arkansas Juvenile Code of 1989, § 9-27-301 et seq.",
+    "Arkansas Supreme Court: Burnell v. State, 2020 Ark. 244",
+    "Arkansas Supreme Court: Lake View School Dist. No. 25 v. Huckabee, 351 Ark. 31 (2002)",
+    "Article N, § N",
+    "Case cite: [Party] v. [Party], [vol.] Ark. [page], [vol.] S.W.2d [page] ([year]) — e.g., Fulkerson v. Refunding Board, 201 Ark. 957, 147 S.W.2d 980 (1941)",
+    "County Jail Revenue Bond Act of 1981, § 12-41-601 et seq.",
+    "Court cases: use The Bluebook: A Uniform System of Citation (no underlining or italics for case names)",
+    "H.C.R.1001, Section 21",
+    "HB1001 (House bills begin at 1001)",
+    "HR1001 (House rules resolution)",
+    "Init. M. YYYY, No. N, § N",
+    "Initiated Act [#] of [year]",
+    "Jackson v. State, 336 Ark. 530, 986 S.W.2d 405 (1999)",
+    "Leg. Drafting Man. § N.N(a)(N)",
+    "McDougal v. State, 324 Ark. 354 (1996)",
+    "Miller v. Leathers, 311 Ark. 372, 843 S.W.2d 850 (1992) [case citation format: Party v. Party, NNN Ark. NNN, NNN S.W.2d NNN (YYYY)]",
+    "Pub. L. No. 93-64",
+    "Rev. Stat. [Act] [§] (e.g., Rev. Stat. 43, 24)",
+    "SB1 (Senate bills begin at 1)",
+    "Section 1 of Act 12 of 1999",
+    "SR1 (Senate rules resolution)",
+    "the Arkansas Registered Volunteers Program Act, § 6-22-101 et seq.",
+    "Uncodified Acts [year], No. [number], § [section]",
+    "United States Court of Appeals: Stufflebeam v. Harris, 521 F.3d 884 (8th Cir. 2008)",
+    "United States District Court: Rodgers v. Bryant, 301 F. Supp. 3d 928 (E.D. Ark. 2017)",
+    "United States Supreme Court: McCulloch v. Maryland, 17 U.S. 159 (1819)",
+    "§ 1-1-101",
+    "§ 1-2-303, § 1-2-304(b), § 1-2-308(a), and § 17-35-606",
+    "§ 17-26-101, § 17-26-103, or § 17-26-108",
+    "§ 9-14-101 et seq.",
+    "§§ 17-35-601, 17-35-606, and 17-35-803",
+    "§§ [Title]-[Chapter]-[Section] – [Title]-[Chapter]-[Section] (range, e.g., §§ 16-123-301 – 16-123-348)"
+  ],
+  "confusedWords": [
+    [
+      "affect",
+      "effect"
+    ],
+    [
+      "amount",
+      "number"
+    ],
+    [
+      "assure",
+      "ensure",
+      "insure"
+    ],
+    [
+      "biannual",
+      "biennial"
+    ],
+    [
+      "can",
+      "may",
+      "must",
+      "shall",
+      "should",
+      "will",
+      "would"
+    ],
+    [
+      "city of the first class",
+      "first class city"
+    ],
+    [
+      "city of the second class",
+      "second class city"
+    ],
+    [
+      "compose",
+      "comprise"
+    ],
+    [
+      "daylight saving time",
+      "daylight savings time"
+    ],
+    [
+      "facsimile",
+      "fax"
+    ],
+    [
+      "health care",
+      "healthcare"
+    ],
+    [
+      "if",
+      "when",
+      "where"
+    ],
+    [
+      "in",
+      "into"
+    ],
+    [
+      "less than",
+      "fewer than"
+    ],
+    [
+      "moneys",
+      "monies"
+    ],
+    [
+      "more than",
+      "greater than"
+    ],
+    [
+      "provided",
+      "provided for"
+    ],
+    [
+      "website",
+      "Web site",
+      "web site"
+    ],
+    [
+      "where",
+      "when",
+      "in which"
+    ],
+    [
+      "which",
+      "that"
+    ]
+  ],
+  "actsAndCompacts": [
+    "Arkansas Administrative Procedure Act",
+    "Arkansas Code of 1987 Annotated",
+    "Arkansas Compensating Tax Act of 1949 (§ 26-53-101 et seq.)",
+    "Arkansas Criminal Code",
+    "Arkansas Electricity Utilization Act",
+    "Arkansas Gross Receipts Act of 1941",
+    "Arkansas Juvenile Code of 1989",
+    "Arkansas Registered Volunteers Program Act",
+    "Arkansas Residential Interior Designers Title Registration Act",
+    "Arkansas Small Business Corporation Act of 1921",
+    "Arkansas Water and Air Pollution Control Act",
+    "Cosmetology Act",
+    "County Jail Revenue Bond Act of 1981",
+    "Division of Workforce Services Law",
+    "Electric Utility Act of 1935",
+    "Income Tax Act of 1929",
+    "Regular Salary Procedures and Restrictions Act (§ 21-5-101)",
+    "Revenue Classification Laws",
+    "Revenue Stabilization Law",
+    "Service Contracts Act",
+    "State Accounting and Budgetary Procedures Laws",
+    "Tobacco Settlement Proceeds Act",
+    "Uniform Acts, Model Acts, and Interstate Compacts (Appendix O)",
+    "Uniform Commercial Code",
+    "Venture Capital Investment Act of 2003",
+    "Workers' Compensation Act"
+  ],
+  "properNouns": [
+    "2000 Federal Decennial Census",
+    "Amendment 19",
+    "Amendment 19 (Arkansas Constitution)",
+    "Amendment 51",
+    "Amendment 62",
+    "Amendment 7",
+    "Amendment 80",
+    "Amendment 89",
+    "Amendment 98",
+    "Appendix F",
+    "Appendix H",
+    "Appendix I",
+    "Appendix O",
+    "Ark. Const.",
+    "Arkansas Code",
+    "Arkansas Code Annotated",
+    "Arkansas Code of 1987 Annotated",
+    "Arkansas Code Revision Commission",
+    "Arkansas Code § 1-2-115",
+    "Arkansas Code § 1-2-123",
+    "Arkansas Code § 1-2-303",
+    "Arkansas congressional delegation",
+    "Arkansas Constitution",
+    "Arkansas Constitution, Amendment 14",
+    "Arkansas Constitution, Amendment 70",
+    "Arkansas Constitution, Amendment 86",
+    "Arkansas Constitution, Article 5, § 1",
+    "Arkansas Constitution, Article 5, § 21",
+    "Arkansas Constitution, Article 5, § 23",
+    "Arkansas Constitution, Article 5, § 29",
+    "Arkansas Court of Appeals",
+    "Arkansas Fair Housing Commission Trust Fund",
+    "Arkansas General Assembly",
+    "Arkansas Supreme Court",
+    "Arkansas Supreme Court Rules",
+    "Black's Law Dictionary",
+    "Boren v. Qualls, 284 Ark. 65, 680 S.W.2d 82 (1984)",
+    "Bureau of Legislative Research",
+    "Business Agenda",
+    "Chicago Manual of Style",
+    "Class A felony",
+    "Class A misdemeanor",
+    "Class B felony",
+    "Code of Ethics",
+    "College and Career Coaches Program",
+    "Committee on Aging and Legislative Affairs",
+    "Committee on Agriculture, Forestry, and Economic Development",
+    "Committee on City, County, and Local Affairs",
+    "Committee on Education",
+    "Committee on Insurance and Commerce",
+    "Committee on Judiciary",
+    "Committee on Public Health, Welfare, and Labor",
+    "Committee on Public Transportation",
+    "Committee on Revenue and Taxation",
+    "Committee on State Agencies and Governmental Affairs",
+    "Common School Fund",
+    "Constitution of Arkansas",
+    "Cosponsor Authorization Form",
+    "Court of Appeals",
+    "Crim. Code of 1869",
+    "Criminal Code",
+    "Division of Workforce Services Fund",
+    "Educational Adequacy Fund",
+    "Eighty-Eighth General Assembly",
+    "Eighty-Seventh General Assembly of the State of Arkansas",
+    "Eighty-Sixth General Assembly of the State of Arkansas",
+    "Extraordinary Session",
+    "Federal Funds in State Treasury",
+    "Fiscal Session",
+    "Funding Bond Tax",
+    "General Assembly",
+    "General Assembly of the State of Arkansas",
+    "General Improvement Fund",
+    "General Revenue fund",
+    "General School Fund",
+    "Hodges' Harbrace Handbook",
+    "Hot Springs Reservation",
+    "House Bill",
+    "House Committee on Public Health, Welfare and Labor",
+    "House Committee on Public Health, Welfare, and Labor",
+    "House Concurrent Memorial Resolution",
+    "House Concurrent Resolution",
+    "House Joint Resolution",
+    "House Memorial Resolution",
+    "House of Representatives",
+    "House Resolution",
+    "House Rules",
+    "Interim Resolution",
+    "Interim Study Proposal [year]-[number]",
+    "Joint Committee on Advanced Communications and Information Technology",
+    "Joint Committee on Constitutional Amendments",
+    "Joint Rule 4",
+    "Joint Rules",
+    "Legislative Council",
+    "Member's Own Bill/Own Amendment Calendar",
+    "Merriam-Webster's Collegiate Dictionary",
+    "Miscellaneous fund",
+    "Morning Hour Business Agenda",
+    "Morris v. Torch Club, Inc., 295 Ark. 461, 749 S.W.2d 319 (1988)",
+    "Ninety-Third General Assembly",
+    "Non-Controversial Calendar",
+    "North American Industry Classification System",
+    "Office of Motor Vehicles",
+    "Pope's Digest of the Statutes of Arkansas, 1937",
+    "Public Legal Aid Fund",
+    "Public Transportation, Technology and Legislative Affairs",
+    "Pulaski County Circuit Court",
+    "Quorum Court",
+    "Regular Session",
+    "Senate",
+    "Senate Bill",
+    "Senate Committee on Public Health, Welfare and Labor",
+    "Senate Committee on Public Health, Welfare, and Labor",
+    "Senate Concurrent Memorial Resolution",
+    "Senate Concurrent Resolution",
+    "Senate Consent Amendment Calendar",
+    "Senate Interim Committee on Children and Youth",
+    "Senate Joint Resolution",
+    "Senate Memorial Resolution",
+    "Senate Resolution",
+    "Senate Rules",
+    "shell bill",
+    "Special Revenue fund",
+    "Standard Building Code",
+    "Staples v. Bishop, 22 Ark. 936, 286 S.W.2d 505 (1956)",
+    "State Central Services Fund",
+    "State Highway Bonds",
+    "State of Arkansas",
+    "State Plant Board",
+    "State Treasury",
+    "Statutory Review",
+    "The Bluebook: A Uniform System of Citation",
+    "The Chicago Manual of Style",
+    "Title 1. General Provisions",
+    "Title 10. General Assembly",
+    "Title 11. Labor and Industrial Relations",
+    "Title 12. Law Enforcement, Emergency Management, and Military Affairs",
+    "Title 13. Libraries, Archives, and Cultural Resources",
+    "Title 14. Local Government",
+    "Title 15. Natural Resources and Economic Development",
+    "Title 16. Practice, Procedure, and Courts",
+    "Title 17. Professions, Occupations, and Businesses",
+    "Title 18. Property",
+    "Title 19",
+    "Title 19 (State Finances)",
+    "Title 19 of the Arkansas Code (special revenue funds codified here)",
+    "Title 19. Public Finance",
+    "Title 2. Agriculture",
+    "Title 20. Public Health and Welfare",
+    "Title 21. Public Officers and Employees",
+    "Title 22. Public Property",
+    "Title 23. Public Utilities and Regulated Industries",
+    "Title 24. Retirement and Pensions",
+    "Title 25. State Government",
+    "Title 26, Chapter 52, Subchapter 4 (gross receipts tax exemptions)",
+    "Title 26, Chapter 53 (compensating use tax)",
+    "Title 26. Taxation",
+    "Title 27. Transportation",
+    "Title 28. Wills, Estates, and Fiduciary Relationships",
+    "Title 3. Alcoholic Beverages",
+    "Title 4. Business and Commercial Law",
+    "Title 5",
+    "Title 5. Criminal Offenses",
+    "Title 6. Education",
+    "Title 7. Elections",
+    "Title 8. Environmental Law",
+    "Title 9. Family Law",
+    "Trust fund",
+    "United States Constitution",
+    "Vital Statistics fund",
+    "Vocational Education Fund",
+    "Wetlands Reserve Program"
+  ]
+}

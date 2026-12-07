@@ -1,0 +1,442 @@
+{
+  "source_revision": "c5cf164",
+  "captured_by": "modules/media/tests/regression/capture_public_payloads.py",
+  "procedure": "See the module docstring of capture_public_payloads.py. This file is a REAL capture from a checkout of the named revision, produced by running that harness against a scratch Postgres. Never hand-edit it: regenerate it, and only when a story has deliberately changed the public transcript shape.",
+  "payloads": {
+    "transcript_raw": {
+      "hearing_id": "11111111-1111-4111-8111-111111111111",
+      "platform_scheduled_meeting_id": null,
+      "arkleg_hearing_id": "regression-hearing-a",
+      "sliq_content_id": null,
+      "title": "Senate Revenue & Tax",
+      "date": "2026-03-30",
+      "video_url": "https://cdn.example/a.mp4",
+      "audio_url": null,
+      "duration_ms": 3600000,
+      "content_duration_ms": 3600000,
+      "ingest_status": "matched",
+      "jurisdiction": "AR",
+      "summary": null,
+      "summary_model": null,
+      "summary_generated_at": null,
+      "segment_count": 4,
+      "segments": [
+        {
+          "idx": 0,
+          "start_ms": 0,
+          "end_ms": 4000,
+          "text": "  Senator Clarke Tucker moved that the budget—the amended one—be adopted.  ",
+          "diarization_label": "A",
+          "legislator_id": "77777777-7777-7777-7777-777777777777",
+          "legislator_name": null,
+          "external_speaker_id": null,
+          "speaker_display_name": null,
+          "confidence": 0.91,
+          "source_method": "voice_match",
+          "words": [
+            {
+              "text": "Senator",
+              "end_ms": 400,
+              "start_ms": 0,
+              "confidence": 0.99
+            },
+            {
+              "text": "Clarke",
+              "end_ms": 800,
+              "start_ms": 400,
+              "confidence": 0.97
+            }
+          ]
+        },
+        {
+          "idx": 1,
+          "start_ms": 4000,
+          "end_ms": 8000,
+          "text": "He read “the budget line_item” aloud.\nThen the room went quiet.",
+          "diarization_label": "A",
+          "legislator_id": "77777777-7777-7777-7777-777777777777",
+          "legislator_name": null,
+          "external_speaker_id": null,
+          "speaker_display_name": null,
+          "confidence": 0.87,
+          "source_method": "voice_match",
+          "words": null
+        },
+        {
+          "idx": 2,
+          "start_ms": 8000,
+          "end_ms": 12000,
+          "text": "Revenues rose 100% over naïve estimates for the café renovation.",
+          "diarization_label": "B",
+          "legislator_id": null,
+          "legislator_name": null,
+          "external_speaker_id": "33333333-3333-4333-8333-333333333333",
+          "speaker_display_name": "Steve Unger",
+          "confidence": 0.88,
+          "source_method": "manual",
+          "words": null
+        },
+        {
+          "idx": 3,
+          "start_ms": 12000,
+          "end_ms": 16000,
+          "text": "Ελληνικά and 日本語 appear verbatim in the record.",
+          "diarization_label": "B",
+          "legislator_id": null,
+          "legislator_name": null,
+          "external_speaker_id": "33333333-3333-4333-8333-333333333333",
+          "speaker_display_name": "Steve Unger",
+          "confidence": 0.88,
+          "source_method": "manual",
+          "words": null
+        }
+      ],
+      "turns": null
+    },
+    "transcript_turns": {
+      "hearing_id": "11111111-1111-4111-8111-111111111111",
+      "platform_scheduled_meeting_id": null,
+      "arkleg_hearing_id": "regression-hearing-a",
+      "sliq_content_id": null,
+      "title": "Senate Revenue & Tax",
+      "date": "2026-03-30",
+      "video_url": "https://cdn.example/a.mp4",
+      "audio_url": null,
+      "duration_ms": 3600000,
+      "content_duration_ms": 3600000,
+      "ingest_status": "matched",
+      "jurisdiction": "AR",
+      "summary": null,
+      "summary_model": null,
+      "summary_generated_at": null,
+      "segment_count": 4,
+      "segments": [
+        {
+          "idx": 0,
+          "start_ms": 0,
+          "end_ms": 4000,
+          "text": "  Senator Clarke Tucker moved that the budget—the amended one—be adopted.  ",
+          "diarization_label": "A",
+          "legislator_id": "77777777-7777-7777-7777-777777777777",
+          "legislator_name": null,
+          "external_speaker_id": null,
+          "speaker_display_name": null,
+          "confidence": 0.91,
+          "source_method": "voice_match",
+          "words": [
+            {
+              "text": "Senator",
+              "end_ms": 400,
+              "start_ms": 0,
+              "confidence": 0.99
+            },
+            {
+              "text": "Clarke",
+              "end_ms": 800,
+              "start_ms": 400,
+              "confidence": 0.97
+            }
+          ]
+        },
+        {
+          "idx": 1,
+          "start_ms": 4000,
+          "end_ms": 8000,
+          "text": "He read “the budget line_item” aloud.\nThen the room went quiet.",
+          "diarization_label": "A",
+          "legislator_id": "77777777-7777-7777-7777-777777777777",
+          "legislator_name": null,
+          "external_speaker_id": null,
+          "speaker_display_name": null,
+          "confidence": 0.87,
+          "source_method": "voice_match",
+          "words": null
+        },
+        {
+          "idx": 2,
+          "start_ms": 8000,
+          "end_ms": 12000,
+          "text": "Revenues rose 100% over naïve estimates for the café renovation.",
+          "diarization_label": "B",
+          "legislator_id": null,
+          "legislator_name": null,
+          "external_speaker_id": "33333333-3333-4333-8333-333333333333",
+          "speaker_display_name": "Steve Unger",
+          "confidence": 0.88,
+          "source_method": "manual",
+          "words": null
+        },
+        {
+          "idx": 3,
+          "start_ms": 12000,
+          "end_ms": 16000,
+          "text": "Ελληνικά and 日本語 appear verbatim in the record.",
+          "diarization_label": "B",
+          "legislator_id": null,
+          "legislator_name": null,
+          "external_speaker_id": "33333333-3333-4333-8333-333333333333",
+          "speaker_display_name": "Steve Unger",
+          "confidence": 0.88,
+          "source_method": "manual",
+          "words": null
+        }
+      ],
+      "turns": [
+        {
+          "turn_index": 0,
+          "start_ms": 0,
+          "end_ms": 8000,
+          "text": "Senator Clarke Tucker moved that the budget—the amended one—be adopted. He read “the budget line_item” aloud.\nThen the room went quiet.",
+          "diarization_label": "A",
+          "legislator_id": "77777777-7777-7777-7777-777777777777",
+          "legislator_name": null,
+          "external_speaker_id": null,
+          "speaker_display_name": null,
+          "source_method": "voice_match",
+          "utterance_count": 2
+        },
+        {
+          "turn_index": 1,
+          "start_ms": 8000,
+          "end_ms": 16000,
+          "text": "Revenues rose 100% over naïve estimates for the café renovation. Ελληνικά and 日本語 appear verbatim in the record.",
+          "diarization_label": "B",
+          "legislator_id": null,
+          "legislator_name": null,
+          "external_speaker_id": "33333333-3333-4333-8333-333333333333",
+          "speaker_display_name": "Steve Unger",
+          "source_method": "manual",
+          "utterance_count": 2
+        }
+      ]
+    },
+    "search_budget": {
+      "query": "budget",
+      "total": 4,
+      "hits": [
+        {
+          "hearing_id": "11111111-1111-4111-8111-111111111111",
+          "platform_scheduled_meeting_id": null,
+          "hearing_title": "Senate Revenue & Tax",
+          "hearing_date": "2026-03-30",
+          "arkleg_hearing_id": "regression-hearing-a",
+          "sliq_content_id": null,
+          "segment_idx": 0,
+          "start_ms": 0,
+          "end_ms": 4000,
+          "text": "  Senator Clarke Tucker moved that the budget—the amended one—be adopted.  ",
+          "legislator_id": "77777777-7777-7777-7777-777777777777",
+          "legislator_name": null,
+          "confidence": 0.91,
+          "source_method": "voice_match",
+          "jurisdiction": "AR"
+        },
+        {
+          "hearing_id": "11111111-1111-4111-8111-111111111111",
+          "platform_scheduled_meeting_id": null,
+          "hearing_title": "Senate Revenue & Tax",
+          "hearing_date": "2026-03-30",
+          "arkleg_hearing_id": "regression-hearing-a",
+          "sliq_content_id": null,
+          "segment_idx": 1,
+          "start_ms": 4000,
+          "end_ms": 8000,
+          "text": "He read “the budget line_item” aloud.\nThen the room went quiet.",
+          "legislator_id": "77777777-7777-7777-7777-777777777777",
+          "legislator_name": null,
+          "confidence": 0.87,
+          "source_method": "voice_match",
+          "jurisdiction": "AR"
+        },
+        {
+          "hearing_id": "22222222-2222-4222-8222-222222222222",
+          "platform_scheduled_meeting_id": null,
+          "hearing_title": "House Education",
+          "hearing_date": "2026-02-10",
+          "arkleg_hearing_id": "regression-hearing-b",
+          "sliq_content_id": null,
+          "segment_idx": 0,
+          "start_ms": 0,
+          "end_ms": 3000,
+          "text": "The budget hearing continues at 9 a.m.",
+          "legislator_id": null,
+          "legislator_name": null,
+          "confidence": null,
+          "source_method": "unknown",
+          "jurisdiction": "AR"
+        },
+        {
+          "hearing_id": "44444444-4444-4444-8444-444444444444",
+          "platform_scheduled_meeting_id": null,
+          "hearing_title": "Joint Budget (undated)",
+          "hearing_date": null,
+          "arkleg_hearing_id": "regression-hearing-c",
+          "sliq_content_id": null,
+          "segment_idx": 0,
+          "start_ms": 0,
+          "end_ms": 2000,
+          "text": "An undated budget briefing was entered into the record.",
+          "legislator_id": null,
+          "legislator_name": null,
+          "confidence": null,
+          "source_method": "unknown",
+          "jurisdiction": "AR"
+        }
+      ]
+    },
+    "search_budget_upper": {
+      "query": "BUDGET",
+      "total": 4,
+      "hits": [
+        {
+          "hearing_id": "11111111-1111-4111-8111-111111111111",
+          "platform_scheduled_meeting_id": null,
+          "hearing_title": "Senate Revenue & Tax",
+          "hearing_date": "2026-03-30",
+          "arkleg_hearing_id": "regression-hearing-a",
+          "sliq_content_id": null,
+          "segment_idx": 0,
+          "start_ms": 0,
+          "end_ms": 4000,
+          "text": "  Senator Clarke Tucker moved that the budget—the amended one—be adopted.  ",
+          "legislator_id": "77777777-7777-7777-7777-777777777777",
+          "legislator_name": null,
+          "confidence": 0.91,
+          "source_method": "voice_match",
+          "jurisdiction": "AR"
+        },
+        {
+          "hearing_id": "11111111-1111-4111-8111-111111111111",
+          "platform_scheduled_meeting_id": null,
+          "hearing_title": "Senate Revenue & Tax",
+          "hearing_date": "2026-03-30",
+          "arkleg_hearing_id": "regression-hearing-a",
+          "sliq_content_id": null,
+          "segment_idx": 1,
+          "start_ms": 4000,
+          "end_ms": 8000,
+          "text": "He read “the budget line_item” aloud.\nThen the room went quiet.",
+          "legislator_id": "77777777-7777-7777-7777-777777777777",
+          "legislator_name": null,
+          "confidence": 0.87,
+          "source_method": "voice_match",
+          "jurisdiction": "AR"
+        },
+        {
+          "hearing_id": "22222222-2222-4222-8222-222222222222",
+          "platform_scheduled_meeting_id": null,
+          "hearing_title": "House Education",
+          "hearing_date": "2026-02-10",
+          "arkleg_hearing_id": "regression-hearing-b",
+          "sliq_content_id": null,
+          "segment_idx": 0,
+          "start_ms": 0,
+          "end_ms": 3000,
+          "text": "The budget hearing continues at 9 a.m.",
+          "legislator_id": null,
+          "legislator_name": null,
+          "confidence": null,
+          "source_method": "unknown",
+          "jurisdiction": "AR"
+        },
+        {
+          "hearing_id": "44444444-4444-4444-8444-444444444444",
+          "platform_scheduled_meeting_id": null,
+          "hearing_title": "Joint Budget (undated)",
+          "hearing_date": null,
+          "arkleg_hearing_id": "regression-hearing-c",
+          "sliq_content_id": null,
+          "segment_idx": 0,
+          "start_ms": 0,
+          "end_ms": 2000,
+          "text": "An undated budget briefing was entered into the record.",
+          "legislator_id": null,
+          "legislator_name": null,
+          "confidence": null,
+          "source_method": "unknown",
+          "jurisdiction": "AR"
+        }
+      ]
+    },
+    "search_percent": {
+      "query": "100%",
+      "total": 2,
+      "hits": [
+        {
+          "hearing_id": "11111111-1111-4111-8111-111111111111",
+          "platform_scheduled_meeting_id": null,
+          "hearing_title": "Senate Revenue & Tax",
+          "hearing_date": "2026-03-30",
+          "arkleg_hearing_id": "regression-hearing-a",
+          "sliq_content_id": null,
+          "segment_idx": 2,
+          "start_ms": 8000,
+          "end_ms": 12000,
+          "text": "Revenues rose 100% over naïve estimates for the café renovation.",
+          "legislator_id": null,
+          "legislator_name": null,
+          "confidence": 0.88,
+          "source_method": "manual",
+          "jurisdiction": "AR"
+        },
+        {
+          "hearing_id": "22222222-2222-4222-8222-222222222222",
+          "platform_scheduled_meeting_id": null,
+          "hearing_title": "House Education",
+          "hearing_date": "2026-02-10",
+          "arkleg_hearing_id": "regression-hearing-b",
+          "sliq_content_id": null,
+          "segment_idx": 1,
+          "start_ms": 3000,
+          "end_ms": 6000,
+          "text": "We logged 1000 requests and one lineXitem note.",
+          "legislator_id": null,
+          "legislator_name": null,
+          "confidence": null,
+          "source_method": "unknown",
+          "jurisdiction": "AR"
+        }
+      ]
+    },
+    "search_underscore": {
+      "query": "line_item",
+      "total": 2,
+      "hits": [
+        {
+          "hearing_id": "11111111-1111-4111-8111-111111111111",
+          "platform_scheduled_meeting_id": null,
+          "hearing_title": "Senate Revenue & Tax",
+          "hearing_date": "2026-03-30",
+          "arkleg_hearing_id": "regression-hearing-a",
+          "sliq_content_id": null,
+          "segment_idx": 1,
+          "start_ms": 4000,
+          "end_ms": 8000,
+          "text": "He read “the budget line_item” aloud.\nThen the room went quiet.",
+          "legislator_id": "77777777-7777-7777-7777-777777777777",
+          "legislator_name": null,
+          "confidence": 0.87,
+          "source_method": "voice_match",
+          "jurisdiction": "AR"
+        },
+        {
+          "hearing_id": "22222222-2222-4222-8222-222222222222",
+          "platform_scheduled_meeting_id": null,
+          "hearing_title": "House Education",
+          "hearing_date": "2026-02-10",
+          "arkleg_hearing_id": "regression-hearing-b",
+          "sliq_content_id": null,
+          "segment_idx": 1,
+          "start_ms": 3000,
+          "end_ms": 6000,
+          "text": "We logged 1000 requests and one lineXitem note.",
+          "legislator_id": null,
+          "legislator_name": null,
+          "confidence": null,
+          "source_method": "unknown",
+          "jurisdiction": "AR"
+        }
+      ]
+    }
+  }
+}

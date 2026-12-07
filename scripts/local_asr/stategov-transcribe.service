@@ -1,0 +1,24 @@
+# systemd USER unit: the local transcription loop on self-hosted ASR worker.
+# Runs the ASR on this box (--host local) and writes to the prod media DB.
+# Secrets live in ~/.config/stategov-transcribe/transcribe.env (0600, values
+# copied from the Railway platform-media-worker env), never in this file or git.
+# Install: see README.md ("Run as a service on self-hosted ASR worker").
+[Unit]
+Description=StateGov local transcription loop (AssemblyAI fallback)
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/stategov-transcribe/transcribe.env
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=%h/Projects/stategov-transcribe/modules/media
+ExecStart=/bin/bash -c 'exec > >(tee -a %h/stategov-asr/logs/transcribe.log) 2>&1; exec .venv/bin/python -m legtrack_media.local_transcription --loop --host local'
+MemoryMax=16G
+Nice=10
+# --loop exits 0 once AssemblyAI is back; restarting re-checks every 5 minutes.
+Restart=always
+RestartSec=300
+
+[Install]
+WantedBy=default.target

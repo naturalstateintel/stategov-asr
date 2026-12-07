@@ -1,0 +1,10 @@
+title = "StateGov ASR OSS gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test fixture IDs (non-credentials)"
+paths = [
+  '''tests/test_local_hearings_db\.py$''',
+]

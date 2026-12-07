@@ -1,0 +1,16 @@
+.env
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# SpeechBrain ECAPA-TDNN cache (downloaded at runtime)
+models/
+
+# Worker scratch
+tmp/
+
+# v1 port script output (local ETL artifacts; never committed)
+scripts/legislator_map.jsonl

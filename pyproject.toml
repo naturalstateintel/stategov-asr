@@ -1,0 +1,71 @@
+[project]
+name = "legtrack-media"
+version = "0.1.0"
+description = "StateLeg media module — hearing video, transcripts, speaker attribution. Reads platform via HTTP, owns its own Postgres."
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "httpx>=0.27",
+    "pyjwt[crypto]>=2.10",
+    "cryptography>=48.0.0",
+    # Transcription / speaker pipeline. Heavy deps — pinned conservatively.
+    # Pulled into the worker container; the web service tolerates them being
+    # absent (lazy imports inside speakers/ module).
+    "assemblyai>=0.36",
+    "numpy>=2.0",
+    "torch==2.11.0",
+    "torchaudio==2.11.0",
+    "speechbrain>=1.0",
+    "soundfile>=0.12",
+    "openai>=1.50",  # OpenRouter is API-compatible
+    # Clip framing (V1 static smart crop): YuNet face detection. Headless build
+    # (no GUI libs). Lazy-imported inside framing.analyze_span so the web
+    # service never pays the import.
+    "opencv-python-headless>=4.10",
+    # Segment boundary repair: pyannote segmentation-3.0 run from ONNX (MIT,
+    # local). Lazy-imported inside speakers/word_speakers.py.
+    "onnxruntime>=1.20,<1.31",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.8",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/legtrack_media"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+# Railway worker uses CPU inference; do not install CUDA runtime libraries.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchaudio = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
