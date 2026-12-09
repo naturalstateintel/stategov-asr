@@ -49,6 +49,8 @@ def live_queue():
             Hearing.ingest_status == "downloaded",
             Hearing.assemblyai_transcript_id.is_(None),
             Hearing.superseded_by_hearing_id.is_(None),
+            # Video-first ready (VPS fast path): wait for the MP3 to land.
+            Hearing.audio_url.isnot(None),
             Hearing.post_processing_flags.contains(LIVE_PENDING),
             Hearing.ingest_status_at > datetime.now(UTC) - timedelta(minutes=wait),
         )

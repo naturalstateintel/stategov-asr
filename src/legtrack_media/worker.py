@@ -13,6 +13,7 @@ backlog.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -20,12 +21,15 @@ import signal
 import time
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import and_, delete, func, not_, select, text, update
+from sqlalchemy import and_, case, delete, func, not_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import stages
 from .ai_content.handoff import run_due_check as run_due_handoff_check
+from .ai_content.sweep import run_fast_path as run_moments_fast_path
 from .ai_content.sweep import run_sweep as run_ai_content_sweep
 from .chaptering import chapter_hearing
 from .config import get_settings
@@ -113,6 +117,26 @@ AI_CONTENT_ENABLED = os.environ.get("WORKER_AI_CONTENT_ENABLED", "1").lower() no
 )
 AI_CONTENT_INTERVAL_SECONDS = int(os.environ.get("WORKER_AI_CONTENT_INTERVAL", "900"))
 AI_CONTENT_BATCH = int(os.environ.get("WORKER_AI_CONTENT_BATCH", "2"))
+# Moments fast path (W106B spec 4.3 step 3): run the moments pass for ONE
+# hearing right after its speaker attribution finishes, instead of waiting up
+# to AI_CONTENT_INTERVAL_SECONDS for the sweep. Kill with
+# WORKER_MOMENTS_FAST_PATH=0; the sweep still picks the hearing up.
+MOMENTS_FAST_PATH = os.environ.get("WORKER_MOMENTS_FAST_PATH", "1").lower() not in (
+    "0", "false", "no", "off",
+)
+# Hearings dated today in the legislature's timezone are taken ahead of the
+# backlog in every worker queue (W106B spec 4.3 step 2).
+LEGISLATURE_TZ = ZoneInfo("America/Chicago")
+
+
+def today_local() -> date:
+    return datetime.now(LEGISLATURE_TZ).date()
+
+
+def today_first(today: date | None = None):
+    """ORDER BY term: today's hearings (0) before the backlog (1). Within each
+    group the caller's own order (oldest first) still applies."""
+    return case((Hearing.date == (today or today_local()), 0), else_=1)
 
 
 async def load_voice_profiles(
@@ -165,7 +189,7 @@ async def load_hearing_by_status(
             Hearing.ingest_status.in_(statuses),
             Hearing.superseded_by_hearing_id.is_(None),
         )
-        .order_by(Hearing.ingest_status_at.asc())
+        .order_by(today_first(), Hearing.ingest_status_at.asc())
         .limit(1)
     )
     return (await db.execute(stmt)).scalar_one_or_none()
@@ -179,6 +203,11 @@ def _transcription_queue(*, in_flight: bool):
     live words, until it is rejected there or `live_handoff_wait_minutes` pass."""
     tid = Hearing.assemblyai_transcript_id
     waiting = []
+    if not in_flight:
+        # The VPS fast path posts a hearing ready with its video first and its
+        # MP3 a few minutes later; until the audio lands there is nothing to
+        # transcribe, so the hearing waits instead of failing audio_missing.
+        waiting.append(Hearing.audio_url.isnot(None))
     wait = getattr(get_settings(), "live_handoff_wait_minutes", 0)
     if not in_flight and wait > 0:
         waiting.append(not_(and_(
@@ -193,7 +222,7 @@ def _transcription_queue(*, in_flight: bool):
             tid.isnot(None) if in_flight else tid.is_(None),
             *waiting,
         )
-        .order_by(Hearing.ingest_status_at.asc())
+        .order_by(today_first(), Hearing.ingest_status_at.asc())
     )
 
 
@@ -504,7 +533,7 @@ async def process_one_hearing(hearing: Hearing) -> str:
                     .values(post_processing_flags=cur_flags)
                 )
                 log.info("  evidence pass (%s): %s", ev_mode, ev_stats)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("  evidence pass failed (non-fatal) for %s", hearing.id)
 
         if not profiles:
@@ -529,10 +558,13 @@ async def process_one_hearing(hearing: Hearing) -> str:
     try:
         async with session_scope() as db:
             await rebuild_turns_for_hearing(db, hearing.id)
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.exception("  turn rebuild failed (non-fatal)")
+    await stages.record_safe(hearing.id, "matched", detail={"auto_named": matched})
 
     await _speaker_v2_pass(hearing)
+    # Moments right after attribution, not on the next 15-minute sweep.
+    _start_moments_fast_path(hearing.id)
 
     log.info(
         "  done — status=matched, %d auto-attributed labels, %d enqueued for review",
@@ -557,7 +589,7 @@ async def _segment_repair_pass(hearing: Hearing) -> None:
         hearing.post_processing_flags = {**(hearing.post_processing_flags or {}), FLAG_KEY: stats}
         log.info("  segment_repair (%s): %s, %s pieces moved (%s words)", mode, stats.get("status"),
                  stats.get("pieces_moved"), stats.get("words_moved"))
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.exception("  segment_repair pass failed (non-fatal) for %s", hearing.id)
 
 
@@ -580,8 +612,36 @@ async def _speaker_v2_pass(hearing: Hearing) -> None:
             stats = await run_speaker_v2(hearing, db, segments, roster, witnesses, mode, replace_v1=replace_v1)
         log.info("  speaker_v2 (%s): named %s turns (%s min) in %ss", mode,
                  stats.get("named_total_turns"), stats.get("named_total_minutes"), stats.get("seconds"))
-    except Exception:  # noqa: BLE001
+        await stages.record_safe(
+            hearing.id, "speaker_v2_done",
+            detail={"mode": mode, "named_turns": stats.get("named_total_turns")},
+        )
+    except Exception:
         log.exception("  speaker_v2 pass failed (non-fatal) for %s", hearing.id)
+
+
+# Fast-path moments tasks in flight, held so they are not garbage collected.
+_fast_path_tasks: set[asyncio.Task] = set()
+
+
+async def _moments_fast_path_job(hearing_id: uuid.UUID) -> None:
+    try:
+        result = await run_moments_fast_path(hearing_id)
+        if result.considered or result.notes:
+            log.info("  moments fast path %s: %s %s", hearing_id, result.as_dict(), result.notes)
+    except Exception:
+        log.exception("moments fast path failed (non-fatal) for %s", hearing_id)
+
+
+def _start_moments_fast_path(hearing_id: uuid.UUID) -> asyncio.Task | None:
+    """Moments for one hearing in the background, so matching never waits on a
+    model call. Skipped when the AI pass or the fast path is off."""
+    if not (AI_CONTENT_ENABLED and MOMENTS_FAST_PATH):
+        return None
+    task = asyncio.create_task(_moments_fast_path_job(hearing_id))
+    _fast_path_tasks.add(task)
+    task.add_done_callback(_fast_path_tasks.discard)
+    return task
 
 
 _last_v2_resume_monotonic: float | None = None
@@ -620,7 +680,7 @@ async def _speaker_v2_resume_pass() -> None:
             hearing = (await db.execute(select(Hearing).where(Hearing.id == hid))).scalar_one()
         log.info("  speaker_v2 resume: re-running %s (try %d)", hid, tries + 1)
         await _speaker_v2_pass(hearing)
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.exception("speaker_v2 resume sweep failed (non-fatal)")
 
 
@@ -732,7 +792,7 @@ async def run_post_transcription_passes(hearing: Hearing, db: AsyncSession) -> d
         try:
             flags["dedup_result"] = await _dedup_flag_pass(hearing, db)
             flags["dedup_checked"] = True
-        except Exception:  # noqa: BLE001 — never let a pass break ingest
+        except Exception:
             log.exception("  dedup pass failed for %s", hearing.id)
 
     # --- W2: SLIQ witness capture ---------------------------------------
@@ -741,7 +801,7 @@ async def run_post_transcription_passes(hearing: Hearing, db: AsyncSession) -> d
             count = await capture_witnesses(hearing, db)
             flags["witnesses_captured"] = True
             flags["witness_count"] = count
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("  witness capture failed for %s", hearing.id)
 
     # --- W3: entity correction (DB-resolved proper-noun fixes) ----------
@@ -751,7 +811,7 @@ async def run_post_transcription_passes(hearing: Hearing, db: AsyncSession) -> d
         try:
             flags["entity_stats"] = await apply_corrections(hearing, db)
             flags["entities_corrected"] = True
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("  entity correction failed for %s", hearing.id)
 
     # --- W4: LLM topic chaptering (Sonnet 4.6 default, Opus escalation) --
@@ -763,7 +823,7 @@ async def run_post_transcription_passes(hearing: Hearing, db: AsyncSession) -> d
             if count:
                 flags["chapters_populated"] = True
                 flags["chapter_count"] = count
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("  chaptering failed for %s", hearing.id)
 
     return flags
@@ -872,6 +932,16 @@ async def _expire_job_if_overdue(hearing: Hearing, job: dict, outcome: str) -> s
     return outcome
 
 
+def _webhook_kwargs(settings) -> dict:
+    """The completion webhook for a new AssemblyAI job, when one is configured
+    (api/assemblyai_webhook.py). Empty otherwise: the 60 s poll alone."""
+    url = getattr(settings, "assemblyai_webhook_url", "") or ""
+    secret = getattr(settings, "assemblyai_webhook_secret", "") or ""
+    if not (url.startswith("https://") and secret):
+        return {}
+    return {"webhook_url": url, "webhook_secret": secret}
+
+
 async def transcribe_one_hearing(hearing: Hearing) -> str:
     """Submit-or-poll AssemblyAI for a `downloaded` hearing.
 
@@ -915,11 +985,13 @@ async def transcribe_one_hearing(hearing: Hearing) -> str:
                     names = [n for r in roster if (n := r.get("full_name"))]
                 word_boost = build_word_boost(names)
                 log.info("  word_boost: %d terms", len(word_boost))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.exception("  word_boost assembly failed; submitting without it")
                 word_boost = []
         try:
-            tid = await client.submit(hearing.audio_url, word_boost=word_boost or None)
+            tid = await client.submit(
+                hearing.audio_url, word_boost=word_boost or None, **_webhook_kwargs(settings)
+            )
         except AssemblyAIBlockedError as exc:
             # Account-level refusal (billing/auth/quota): the hearing is fine.
             # Leave it `downloaded` and pause new submissions for a cool-off.
@@ -1059,8 +1131,9 @@ async def transcribe_one_hearing(hearing: Hearing) -> str:
                 .where(Hearing.id == hearing.id)
                 .values(post_processing_flags=flags)
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("  post-transcription passes failed for %s", hearing.id)
+        await stages.record(db, hearing.id, "transcript_ready", detail={"source": "assemblyai"})
 
     log.info("  transcribed %d segments → status=transcribing", len(segments))
     return "transcribed"
@@ -1094,7 +1167,7 @@ async def _rematch_pass() -> None:
         stats = await rematch_pending(dry_run=False)
         if stats.get("resolved"):
             log.info("  trickle re-match: %s", stats)
-    except Exception:  # noqa: BLE001 — never let the re-match pass break the worker
+    except Exception:
         log.exception("trickle re-match pass failed (non-fatal)")
 
 
@@ -1150,7 +1223,7 @@ async def _framing_pass() -> None:
         counters = await frame_pending_moments(batch=FRAMING_BATCH)
         if counters["framed"] or counters["letterbox"] or counters["failed"]:
             log.info("  framing sweep: %s", counters)
-    except Exception:  # noqa: BLE001 — never let the framing pass break the worker
+    except Exception:
         log.exception("framing sweep failed (non-fatal)")
 
 
@@ -1162,13 +1235,13 @@ async def _ai_content_job() -> None:
     try:
         if await run_due_handoff_check():
             log.info("  moments hand-off check recorded")
-    except Exception:  # noqa: BLE001
+    except Exception:
         log.exception("moments hand-off check failed (non-fatal)")
     try:
         result = await run_ai_content_sweep(AI_CONTENT_BATCH)
         if result.considered or result.notes:
             log.info("  ai content sweep: %s %s", result.as_dict(), result.notes)
-    except Exception:  # noqa: BLE001 — never let the AI pass break the worker
+    except Exception:
         log.exception("ai content sweep failed (non-fatal)")
 
 
@@ -1197,7 +1270,7 @@ _STILL_RUNNING = frozenset({"in_progress", "poll_error", "unknown_status", "bloc
 async def _guarded_transcribe(hearing: Hearing) -> str:
     try:
         return await transcribe_one_hearing(hearing)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.exception("transcribe failed: %s", hearing.arkleg_hearing_id)
         async with session_scope() as db:
             await db.execute(
@@ -1245,7 +1318,7 @@ async def poll_once() -> None:
     """
     try:
         await transcription_leg()
-    except Exception:  # noqa: BLE001 — a queue/DB hiccup must not skip matching
+    except Exception:
         log.exception("transcription leg failed")
 
     for _ in range(PROCESS_BATCH):
@@ -1256,7 +1329,7 @@ async def poll_once() -> None:
             break  # nothing to do this cycle
         try:
             await process_one_hearing(transcribing)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.exception("hearing failed: %s", transcribing.arkleg_hearing_id)
             async with session_scope() as db:
                 await db.execute(
@@ -1290,22 +1363,61 @@ async def run_forever() -> None:
 
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
-        try:
+        with contextlib.suppress(NotImplementedError):
             loop.add_signal_handler(sig, _signal_handler)
-        except NotImplementedError:
-            pass
 
     log.info("media worker started — poll interval %ds", POLL_INTERVAL_SECONDS)
     while not stop.is_set():
+        cycle_started = _utcnow()
         try:
             await poll_once()
-        except Exception:  # noqa: BLE001
+        except Exception:
             log.exception("poll_once failed")
-        try:
-            await asyncio.wait_for(stop.wait(), timeout=POLL_INTERVAL_SECONDS)
-        except asyncio.TimeoutError:
-            continue
+        await _wait_for_next_cycle(stop, cycle_started)
     log.info("media worker stopped")
+
+
+# How often the idle worker checks for an AssemblyAI completion webhook.
+WEBHOOK_CHECK_SECONDS = max(1, int(os.environ.get("WORKER_WEBHOOK_CHECK_INTERVAL", "5")))
+
+
+async def webhook_waiting(since: datetime) -> bool:
+    """A job AssemblyAI says finished (api/assemblyai_webhook.py) after `since`,
+    on a hearing still waiting for its transcript."""
+    async with session_scope() as db:
+        return bool(
+            (
+                await db.execute(
+                    text(
+                        "SELECT EXISTS (SELECT 1 FROM hearings WHERE ingest_status = 'downloaded' "
+                        "AND assemblyai_transcript_id IS NOT NULL "
+                        "AND (post_processing_flags->'assemblyai_job'->>'webhook_at')::timestamptz > :since)"
+                    ),
+                    {"since": since},
+                )
+            ).scalar()
+        )
+
+
+async def _wait_for_next_cycle(stop: asyncio.Event, cycle_started: datetime) -> None:
+    """Sleep until the next poll, waking early for a completion webhook. The
+    full interval stays the fallback, so a lost webhook costs one cycle."""
+    deadline = time.monotonic() + POLL_INTERVAL_SECONDS
+    while not stop.is_set():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=min(WEBHOOK_CHECK_SECONDS, left))
+            return
+        except TimeoutError:
+            pass
+        try:
+            if await webhook_waiting(cycle_started):
+                log.info("assemblyai webhook: polling now")
+                return
+        except Exception:
+            log.exception("webhook check failed")
 
 
 def main() -> None:

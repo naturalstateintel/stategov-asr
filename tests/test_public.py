@@ -161,6 +161,8 @@ def test_moment_out_field_set_is_locked() -> None:
         "framing_status",
         "crop_center_x",
         "framing_confidence",
+        # A still of the moment (keyframes.py); a URL, never speaker identity.
+        "thumbnail_url",
     }
 
 

@@ -1031,3 +1031,51 @@ class SpeakerProposal(Base):
         Index("speaker_proposals_proposer_idx", "proposer", "created_at"),
         Index("speaker_proposals_card_idx", "card_id"),
     )
+
+
+# Post-meeting pipeline stages, in pipeline order (W106B spec section 4.0).
+# `matched` (voice match done) sits between transcript and speaker v2.
+HEARING_STAGES = (
+    "live_ended",
+    "vod_final",
+    "downloaded",
+    "ready",
+    "transcript_ready",
+    "matched",
+    "speaker_v2_done",
+    "moments_done",
+    "clip_snapshot",
+)
+
+
+class HearingStageEvent(Base):
+    """When a hearing first reached one post-meeting pipeline stage.
+
+    One row per (hearing, stage): the first arrival is the latency fact, so a
+    re-run never moves it (stages.record is insert-or-ignore). `at` also feeds
+    the `updated_since` cursor on the public hearing and moment lists, so a
+    consumer (the-clip-api) refreshes only hearings that moved.
+    """
+
+    __tablename__ = "hearing_stage_events"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    hearing_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("hearings.id", ondelete="CASCADE"), nullable=False
+    )
+    stage: Mapped[str] = mapped_column(String(32), nullable=False)
+    at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    detail: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (
+        UniqueConstraint("hearing_id", "stage", name="hearing_stage_events_hearing_stage_key"),
+        CheckConstraint(
+            "stage IN (" + ", ".join(f"'{v}'" for v in HEARING_STAGES) + ")",
+            name="hearing_stage_events_stage_check",
+        ),
+        Index("hearing_stage_events_at_idx", "at"),
+        Index("hearing_stage_events_stage_at_idx", "stage", "at"),
+    )

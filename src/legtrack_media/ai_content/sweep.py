@@ -32,6 +32,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import and_, exists, false, not_, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import stages
 from ..config import get_settings
 from ..db import session_scope
 from ..models import (
@@ -234,6 +235,7 @@ async def process_hearing(hearing: Hearing, complete: Complete, result: SweepRes
                     result.failed += 1
                 elif not gated:
                     await set_status(db, hearing.id, "moments", "gated_out", gate=meta.line())
+                    await stages.record(db, hearing.id, "moments_done", detail={"status": "gated_out"})
                     result.gated_out += 1
                 else:
                     # Re-check under this transaction: if the legacy job wrote
@@ -253,6 +255,9 @@ async def process_hearing(hearing: Hearing, complete: Complete, result: SweepRes
                             ))
                         await set_status(db, hearing.id, "moments", "stored", count=len(gated),
                                          gate=meta.line(), prompt=moments.PROMPT_VERSION)
+                        await stages.record(
+                            db, hearing.id, "moments_done", detail={"status": "stored", "count": len(gated)}
+                        )
                         result.moments_stored += 1
             log.info("ai content: moments %s: %s", meta.line(), tag)
         except BudgetStopError:
@@ -314,6 +319,7 @@ async def run_sweep(
     hearing_id: uuid.UUID | None = None,
     complete: Complete | None = None,
     apply: bool = True,
+    force: bool | None = None,
 ) -> SweepResult:
     result = SweepResult()
     complete = complete or default_complete()
@@ -329,12 +335,52 @@ async def run_sweep(
         if not got:
             result.notes.append("another sweep is running")
             return result
-        await _sweep_locked(result, limit, hearing_id, complete, apply)
+        await _sweep_locked(
+            result, limit, hearing_id, complete, apply,
+            force=(hearing_id is not None) if force is None else force,
+        )
     return result
 
 
+def fast_path_eligible(h: Hearing | None) -> bool:
+    """The sweep's own selection rules (select_candidates) for one hearing."""
+    return (
+        h is not None
+        and h.superseded_by_hearing_id is None
+        and h.jurisdiction in jurisdictions()
+        and h.ingest_status in READY_STATUSES
+        and h.video_url is not None
+    )
+
+
+async def run_fast_path(hearing_id: uuid.UUID, *, complete: Complete | None = None) -> SweepResult:
+    """Moments and recap for one hearing right after its speakers are named
+    (W106B spec 4.3 step 3), instead of on the next 15-minute sweep.
+
+    Same rules and budget as the sweep, never forced: a hearing the sweep
+    would skip (LOCAL, no video, already done or gated out) is skipped here
+    too. When another sweep holds the lock this does nothing; that sweep or
+    the next one takes the hearing, newest first."""
+    async with session_scope() as db:
+        h = (await db.execute(select(Hearing).where(Hearing.id == hearing_id))).scalar_one_or_none()
+        has_segments = (
+            await db.execute(select(exists().where(TranscriptSegment.hearing_id == hearing_id)))
+        ).scalar()
+    if not fast_path_eligible(h) or not has_segments:
+        result = SweepResult()
+        result.notes.append("not eligible")
+        return result
+    return await run_sweep(1, hearing_id=hearing_id, complete=complete, force=False)
+
+
 async def _sweep_locked(
-    result: SweepResult, limit: int, hearing_id: uuid.UUID | None, complete: Complete, apply: bool
+    result: SweepResult,
+    limit: int,
+    hearing_id: uuid.UUID | None,
+    complete: Complete,
+    apply: bool,
+    *,
+    force: bool = False,
 ) -> None:
     async with session_scope() as db:
         if hearing_id is not None:
@@ -351,7 +397,7 @@ async def _sweep_locked(
             log.info("ai content: would process %s (%s %r)", h.id, h.date, h.title)
             continue
         try:
-            await process_hearing(h, complete, result, force=hearing_id is not None)
+            await process_hearing(h, complete, result, force=force)
         except BudgetStopError:
             result.budget_stopped = True
             break

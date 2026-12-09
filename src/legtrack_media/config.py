@@ -91,6 +91,14 @@ class Settings(BaseSettings):
 
     # AssemblyAI
     assemblyai_api_key: str = ""
+    # Completion webhook (W106B spec 4.3 step 1). When both are set, every new
+    # job asks AssemblyAI to POST this https URL (this API's
+    # /internal/assemblyai/webhook) with the secret in a header, and the
+    # worker polls that job at once instead of on its next 60 s cycle. The
+    # 60 s poll stays as the fallback. The secret is its own value, never the
+    # internal service token: AssemblyAI holds it.
+    assemblyai_webhook_url: str = ""
+    assemblyai_webhook_secret: str = ""
     # Feed AssemblyAI a custom vocabulary (legislator names + AR committee-
     # procedure phrases) at submit time so it gets those exact tokens right at
     # the source instead of us post-editing the cited transcript. Forward-only
@@ -117,13 +125,20 @@ class Settings(BaseSettings):
     # AssemblyAI batch takes it. Empty turns the live record off.
     live_feed_url: str = ""
     live_min_final_segments: int = 20
-    live_handoff_wait_minutes: int = 360
+    # Lowered from 360 (W106K-B, spec section 4.1): when self-hosted ASR worker is down
+    # a live-heard hearing goes to AssemblyAI after 45 minutes, not 6 hours.
+    live_handoff_wait_minutes: int = 45
     # Provisional record (live_provisional.py). When > 0 and live_feed_url is set, media-api
     # checks the feed this often and publishes a provisional transcript for each hearing SLIQ
     # reports ended, so readers have it within about a minute instead of after the archive
     # download. 0 turns it off. Only hearings SLIQ dated within the lookback are considered.
     live_provisional_poll_seconds: int = 0
     live_provisional_lookback_days: int = 2
+
+    # The media API's own public origin (https only), e.g.
+    # http://localhost:8001. When set, a
+    # moment's thumbnail_url is absolute; empty keeps the API-relative path.
+    media_public_base_url: str = ""
 
     # Bunny CDN base — public read for audio segment range requests
     bunny_cdn_base: str = ""

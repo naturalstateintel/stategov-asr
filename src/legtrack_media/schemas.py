@@ -623,6 +623,13 @@ class HearingListItem(BaseModel):
     has_transcript: bool
     # See HearingTranscriptOut.transcript_provisional.
     transcript_provisional: bool = False
+    # True once the hearing has a playable recording (video_url). A hearing
+    # with a transcript and no video is "Video pending" in the app; the
+    # platform's video SLA watch alerts the operator when that lasts.
+    has_video: bool = False
+    # When ingest_status last changed (a provisional row: when the live
+    # capture published it, about when the hearing ended).
+    ingest_status_at: datetime | None = None
     # Retired with the legacy uncited recap: has_summary is always false and
     # the summary fields always null, even with ?include_summary=true. Use
     # has_recap and GET /hearings/{id}/recap. Kept in the shape for readers.
@@ -641,6 +648,9 @@ class HearingListItem(BaseModel):
 class HearingListOut(BaseModel):
     hearings: list[HearingListItem]
     total: int
+    # Server time of this read. Pass it back as `updated_since` to get only the
+    # hearings that changed after it.
+    as_of: datetime | None = None
 
 
 class HearingSummaryIn(BaseModel):
@@ -768,6 +778,9 @@ class MomentOut(BaseModel):
     # server-side.
     framing_status: str = "pending"
     crop_center_x: float | None = None
+    # A still of the moment (keyframes.py): a stable media-API URL path, set
+    # when the hearing has a playable recording, else null (hide, never fake).
+    thumbnail_url: str | None = None
     framing_confidence: float | None = None
 
 
@@ -796,6 +809,8 @@ class MomentFeedItem(MomentOut):
 class MomentsFeedOut(BaseModel):
     total: int
     moments: list[MomentFeedItem]
+    # Server time of this read; pass back as `updated_since` (see HearingListOut).
+    as_of: datetime | None = None
 
 
 class RecapCitationOut(BaseModel):

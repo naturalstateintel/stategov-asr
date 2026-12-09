@@ -313,3 +313,17 @@ async def test_handoff_replaces_the_provisional_segments(client, factory, feed, 
     assert {s["speaker"] for s in body["segments"]} == {None}
     assert await provisional_mod.publish_pass(today=D) == {
         "ended": 1, "published": 0, "refreshed": 0, "held": 1, "too_short": 0, "unchanged": 0}
+
+
+async def test_list_says_video_pending_until_the_recording_stands(client, factory, feed):
+    """The platform's video SLA watch reads has_video and ingest_status_at."""
+    await provisional_mod.publish_pass(today=D)
+    [row] = await _rows(factory)
+    listed = {h["hearing_id"]: h for h in (await client.get(f"{PUBLIC}/hearings")).json()["hearings"]}
+    h = listed[str(row.id)]
+    assert h["has_transcript"] is True and h["has_video"] is False
+    assert h["ingest_status_at"] is not None
+    # Adopted by the archive but still on the provisional text: no video yet.
+    assert (await client.post(READY, json=_ready())).status_code == 200
+    listed = {h["hearing_id"]: h for h in (await client.get(f"{PUBLIC}/hearings")).json()["hearings"]}
+    assert listed[str(row.id)]["has_video"] is False

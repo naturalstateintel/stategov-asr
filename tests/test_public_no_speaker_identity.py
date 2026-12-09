@@ -477,6 +477,8 @@ async def test_moments_carry_no_speaker_identity(client, seeded):
             "framing_status",
             "crop_center_x",
             "framing_confidence",
+            # A still of the moment (keyframes.py); a URL, never identity.
+            "thumbnail_url",
         }
     assert not REMOVED_MOMENT_KEYS & set(moment)
     # Everything a clip actually needs is untouched.

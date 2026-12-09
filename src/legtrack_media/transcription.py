@@ -154,6 +154,10 @@ def _error_detail(r: httpx.Response) -> str:
     return str(body.get("error", "")).lower() if isinstance(body, dict) else ""
 
 
+# The header AssemblyAI sends the webhook secret in (api/assemblyai_webhook.py).
+WEBHOOK_HEADER = "X-StateGov-Webhook-Secret"
+
+
 class AssemblyAIClient:
     def __init__(self, api_key: str):
         if not api_key:
@@ -167,6 +171,8 @@ class AssemblyAIClient:
         *,
         speakers_expected: int | None = None,
         word_boost: list[str] | None = None,
+        webhook_url: str | None = None,
+        webhook_secret: str | None = None,
     ) -> str:
         """Submit a URL transcription job; return AssemblyAI transcript_id.
 
@@ -198,6 +204,12 @@ class AssemblyAIClient:
         }
         if speakers_expected is not None:
             payload["speakers_expected"] = speakers_expected
+        # Completion webhook: only an https URL, and only with its secret, so a
+        # caller can always verify a POST really came from this job.
+        if webhook_url and webhook_secret and webhook_url.startswith("https://"):
+            payload["webhook_url"] = webhook_url
+            payload["webhook_auth_header_name"] = WEBHOOK_HEADER
+            payload["webhook_auth_header_value"] = webhook_secret
         if word_boost:
             keyterms: list[str] = []
             seen: set[str] = set()

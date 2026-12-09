@@ -45,6 +45,7 @@ from pathlib import Path
 
 from sqlalchemy import delete, func, select, text, update
 
+from . import stages
 from .db import session_scope
 from .live_provisional import without_marker
 from .models import Hearing, TranscriptSegment, VoiceEnrollmentClip
@@ -213,6 +214,7 @@ async def persist(hearing_id: uuid.UUID, result: dict, retranscribe: bool = Fals
         flags["transcription"] = prov
         flags.update(flags_extra or {})
         await db.execute(update(Hearing).where(Hearing.id == hearing.id).values(post_processing_flags=flags))
+        await stages.record(db, hearing.id, "transcript_ready", detail={"source": provider})
     log.info("  wrote %d segments (%s speakers) -> transcribing", len(segments), prov["speakers"])
     return "transcribed"
 

@@ -11,6 +11,7 @@ from . import __version__
 from .account_purge import run_sweeps
 from .api import (
     admin,
+    assemblyai_webhook,
     bill_witnesses,
     health,
     internal,
@@ -80,6 +81,8 @@ def create_app() -> FastAPI:
     )
     app.include_router(health.router)
     app.include_router(internal.router, prefix="/internal")
+    # Secret-header auth of its own (AssemblyAI never holds the service token).
+    app.include_router(assemblyai_webhook.router, prefix="/internal")
     app.include_router(bill_witnesses.router, prefix="/internal")
     app.include_router(internal_embeddings.router, prefix="/internal")
     app.include_router(internal_search.router, prefix="/internal")

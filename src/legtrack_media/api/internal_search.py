@@ -36,7 +36,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import platform
+from .. import hidden_bills, platform
 from ..auth import require_internal_token
 from ..config import get_settings
 from ..db import get_session
@@ -330,7 +330,7 @@ async def _semantic_transcripts(
 
 
 def _moment_hit(m: HearingMoment, h: Hearing, score: float | None) -> MomentCandidate:
-    fields = _moment_out(m)
+    fields = _moment_out(m, h)
     fields.pop("score", None)
     return MomentCandidate(
         **fields,
@@ -349,6 +349,13 @@ def _moment_hit(m: HearingMoment, h: Hearing, score: float | None) -> MomentCand
     )
 
 
+async def _not_hidden():
+    """Moments on an operator-hidden bill (platform hide_bill) never match."""
+    return hidden_bills.visible_clause(
+        HearingMoment.bill, Hearing.date, await hidden_bills.hidden_bills()
+    )
+
+
 async def _keyword_moments(
     db: AsyncSession, body: InternalSearchIn, terms: list[str]
 ) -> list[MomentCandidate]:
@@ -364,7 +371,7 @@ async def _keyword_moments(
         await db.execute(
             select(HearingMoment, Hearing)
             .join(Hearing, Hearing.id == HearingMoment.hearing_id)
-            .where(*term_clauses, *_hearing_filters(body))
+            .where(*term_clauses, *_hearing_filters(body), await _not_hidden())
             .order_by(
                 case(
                     (HearingMoment.title.ilike(phrase) | HearingMoment.quote.ilike(phrase), 0),
@@ -415,7 +422,9 @@ async def _semantic_moments(
         await db.execute(
             select(HearingMoment, Hearing)
             .join(Hearing, Hearing.id == HearingMoment.hearing_id)
-            .where(HearingMoment.id.in_(scores.keys()), *_hearing_filters(body))
+            .where(
+                HearingMoment.id.in_(scores.keys()), *_hearing_filters(body), await _not_hidden()
+            )
         )
     ).all()
     hits = [_moment_hit(m, h, scores[m.id]) for m, h in rows]

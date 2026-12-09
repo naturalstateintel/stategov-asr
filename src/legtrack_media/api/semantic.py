@@ -17,11 +17,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from sqlalchemy import select
-
+from .. import hidden_bills
 from ..config import get_settings
 from ..db import get_session
 from ..dedup import content_duration_ms_for, replay_start_ms
@@ -261,21 +260,27 @@ async def search_moments_semantic(
         await db.execute(
             select(HearingMoment, Hearing)
             .join(Hearing, Hearing.id == HearingMoment.hearing_id)
-            .where(HearingMoment.id.in_(scores.keys()))
+            .where(
+                HearingMoment.id.in_(scores.keys()),
+                # Moments on an operator-hidden bill (platform hide_bill) never match.
+                hidden_bills.visible_clause(
+                    HearingMoment.bill, Hearing.date, await hidden_bills.hidden_bills()
+                ),
+            )
         )
     ).all()
 
-    def hit_fields(m: HearingMoment) -> dict:
+    def hit_fields(m: HearingMoment, h: Hearing) -> dict:
         # _moment_out carries the moment's intrinsic notability as `score`;
         # the semantic contract (like the transcript twin) wants the cosine
         # similarity there instead — drop the intrinsic value.
-        fields = _moment_out(m)
+        fields = _moment_out(m, h)
         fields.pop("score", None)
         return fields
 
     hits = [
         SemanticMomentHit(
-            **hit_fields(m),
+            **hit_fields(m, h),
             hearing_id=h.id,
             hearing_title=h.title,
             hearing_date=h.date,

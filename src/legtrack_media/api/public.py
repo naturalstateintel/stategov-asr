@@ -21,15 +21,19 @@ Ungated for now (matches the slice-C scaffold). Tier-gating via
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from datetime import date as date_t
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, join, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import exists, func, join, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
+from .. import hidden_bills, keyframes, stages
 from ..ai_content import budget as ai_budget
 from ..ai_content.handoff import streak as handoff_streak
+from ..auth import require_internal_token
 from ..db import get_session
 from ..dedup import content_duration_ms_for, replay_start_ms, trim_to_content
 from ..hearing_attribution import load_hearing_attribution
@@ -42,6 +46,7 @@ from ..models import (
     HearingChapter,
     HearingMoment,
     HearingRecap,
+    HearingStageEvent,
     HearingWitness,
     TranscriptSegment,
 )
@@ -79,6 +84,41 @@ def _visible() -> object:
     inconsistency can insert two Hearing rows for one physical hearing; the
     loser carries superseded_by_hearing_id and vanishes from every surface."""
     return Hearing.superseded_by_hearing_id.is_(None)
+
+
+_UPDATED_SINCE_DOC = (
+    "ISO timestamp: only hearings that changed at or after it (a pipeline stage, "
+    "new moments or recap, or a new row). Pass a previous response's `as_of`."
+)
+
+
+def _parse_updated_since(value: str | None) -> datetime | None:
+    if value is None or not value.strip():
+        return None
+    raw = value.strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        ts = datetime.fromisoformat(raw)
+    except ValueError:
+        raise HTTPException(
+            status_code=422, detail="updated_since must be an ISO timestamp"
+        ) from None
+    return ts if ts.tzinfo is not None else ts.replace(tzinfo=UTC)
+
+
+def _changed_since(ts: datetime):
+    """A hearing that moved at or after `ts`: a stage event (stages.py), its
+    moments or recap written, or the row itself ingested."""
+    # Aliased, so the moments feed (which already selects HearingMoment) still
+    # gets a real subquery rather than one correlated away to nothing.
+    ev, mo, rc = aliased(HearingStageEvent), aliased(HearingMoment), aliased(HearingRecap)
+    return or_(
+        Hearing.ingest_status_at >= ts,
+        exists().where(ev.hearing_id == Hearing.id, ev.at >= ts),
+        exists().where(mo.hearing_id == Hearing.id, mo.generated_at >= ts),
+        exists().where(rc.hearing_id == Hearing.id, rc.generated_at >= ts),
+    )
 
 
 async def _get_visible_hearing(db: AsyncSession, hearing_id: uuid.UUID) -> Hearing | None:
@@ -266,6 +306,9 @@ async def get_chapters(hearing_id: uuid.UUID, db: DbSession) -> HearingChaptersO
             )
         ).scalars()
     )
+    # A chapter on an operator-hidden bill (platform hide_bill) is left out.
+    hidden = await hidden_bills.hidden_bills()
+    rows = [c for c in rows if not hidden_bills.is_hidden(c.bill, hearing.date, hidden)]
     return HearingChaptersOut(
         hearing_id=hearing.id,
         chapters=[
@@ -283,7 +326,16 @@ async def get_chapters(hearing_id: uuid.UUID, db: DbSession) -> HearingChaptersO
     )
 
 
-def _moment_out(m: HearingMoment) -> dict:
+def _thumb(m: HearingMoment, hearing: Hearing | None) -> str | None:
+    """The moment's keyframe still (keyframes.py), or None without a playable
+    recording. A path on this API, made absolute when MEDIA_PUBLIC_BASE_URL is
+    set so a consumer on another host (the-clip-api, the app) can load it."""
+    if hearing is None or not keyframes.playable(hearing.video_url, hearing.post_processing_flags):
+        return None
+    return keyframes.url_for(hearing.id, m.idx)
+
+
+def _moment_out(m: HearingMoment, hearing: Hearing | None = None) -> dict:
     """Shared field mapping for MomentOut / MomentFeedItem. `why` stays
     server-side (rationale, never user-facing — mirrors chapters).
 
@@ -307,6 +359,7 @@ def _moment_out(m: HearingMoment) -> dict:
         "framing_status": m.framing_status,
         "crop_center_x": m.crop_center_x,
         "framing_confidence": m.framing_confidence,
+        "thumbnail_url": _thumb(m, hearing),
     }
 
 
@@ -329,10 +382,69 @@ async def get_moments(hearing_id: uuid.UUID, db: DbSession) -> HearingMomentsOut
             )
         ).scalars()
     )
+    # A moment on an operator-hidden bill (platform hide_bill) is left out.
+    hidden = await hidden_bills.hidden_bills()
+    rows = [m for m in rows if not hidden_bills.is_hidden(m.bill, hearing.date, hidden)]
     return HearingMomentsOut(
         hearing_id=hearing.id,
-        moments=[MomentOut(**_moment_out(m)) for m in rows],
+        moments=[MomentOut(**_moment_out(m, hearing)) for m in rows],
     )
+
+
+@router.get("/hearings/{hearing_id}/moments/{idx}/keyframe.jpg")
+async def get_moment_keyframe(hearing_id: uuid.UUID, idx: int, db: DbSession) -> Response:
+    """One still of a moment, cut from the hearing's recording (keyframes.py).
+    404 when the hearing, the moment or a playable recording is missing."""
+    hearing = await _get_visible_hearing(db, hearing_id)
+    if hearing is None or not keyframes.playable(hearing.video_url, hearing.post_processing_flags):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    m = (
+        await db.execute(
+            select(HearingMoment).where(HearingMoment.hearing_id == hearing.id, HearingMoment.idx == idx)
+        )
+    ).scalar_one_or_none()
+    if m is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    jpg = await keyframes.grab(hearing.video_url or "", keyframes.frame_at(m.start_ms, m.end_ms))
+    if jpg is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    return Response(
+        content=jpg,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=2592000, immutable"},
+    )
+
+
+@router.get(
+    "/hearings/{hearing_id}/stages",
+    dependencies=[Depends(require_internal_token)],
+)
+async def get_stages(hearing_id: uuid.UUID, db: DbSession) -> dict:
+    """Operator view of one hearing's post-meeting stages (stages.py), each with
+    when it was first reached and seconds since the hearing's anchor. Service
+    token only. 404 for an unknown hearing."""
+    hearing = await _get_visible_hearing(db, hearing_id)
+    if hearing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    events = await stages.for_hearing(db, hearing.id)
+    by_stage = {e["stage"]: e["at"] for e in events}
+    anchor = by_stage.get("live_ended") or (min(by_stage.values()) if by_stage else None)
+    return {
+        "hearing_id": str(hearing.id),
+        "ingest_status": hearing.ingest_status,
+        "stages": [
+            {
+                "stage": e["stage"],
+                "at": e["at"].isoformat(),
+                "seconds_since_anchor": (
+                    round((e["at"] - anchor).total_seconds(), 1) if anchor else None
+                ),
+                "detail": e["detail"],
+            }
+            for e in events
+        ],
+        "missing": [s for s in stages.STAGE_ORDER if s not in by_stage],
+    }
 
 
 @router.get("/hearings/{hearing_id}/recap", response_model=HearingRecapOut)
@@ -390,6 +502,7 @@ async def list_moments(
         None,
         description="Two-letter state scope. Omitted = AR; 'ALL' spans states.",
     ),
+    updated_since: str | None = Query(None, description=_UPDATED_SINCE_DOC),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ) -> MomentsFeedOut:
@@ -399,7 +512,12 @@ async def list_moments(
     # Filtering the feed by speaker is gone, not narrowed (D16): the only
     # attribution available here is voice-inferred, so offering it would be
     # serving the identity by another route.
-    filters = []
+    filters = [
+        # Moments on an operator-hidden bill (platform hide_bill) never list.
+        hidden_bills.visible_clause(
+            HearingMoment.bill, Hearing.date, await hidden_bills.hidden_bills()
+        )
+    ]
     if bill is not None:
         filters.append(func.lower(HearingMoment.bill) == bill.strip().lower())
 
@@ -409,8 +527,12 @@ async def list_moments(
         try:
             since_date = date_t.fromisoformat(since.strip())
         except ValueError:
-            raise HTTPException(status_code=422, detail="since must be an ISO date (YYYY-MM-DD)")
+            raise HTTPException(status_code=422, detail="since must be an ISO date (YYYY-MM-DD)") from None
         hearing_filters.append(Hearing.date >= since_date)
+    as_of = datetime.now(UTC)
+    changed_ts = _parse_updated_since(updated_since)
+    if changed_ts is not None:
+        hearing_filters.append(_changed_since(changed_ts))
 
     joined = (
         select(HearingMoment, Hearing)
@@ -438,9 +560,10 @@ async def list_moments(
 
     return MomentsFeedOut(
         total=total,
+        as_of=as_of,
         moments=[
             MomentFeedItem(
-                **_moment_out(m),
+                **_moment_out(m, h),
                 hearing_id=h.id,
                 hearing_title=h.title,
                 hearing_date=h.date,
@@ -496,6 +619,7 @@ async def list_hearings(
             "GET /hearings/{id}/recap."
         ),
     ),
+    updated_since: str | None = Query(None, description=_UPDATED_SINCE_DOC),
 ) -> HearingListOut:
     # bill_id filtering is intentionally not offered — the hearing->bill
     # cross-reference lives in platform `committee_agendas` and isn't
@@ -536,6 +660,11 @@ async def list_hearings(
     if status_filter:
         base = base.where(Hearing.ingest_status == status_filter)
         count_stmt = count_stmt.where(Hearing.ingest_status == status_filter)
+    as_of = datetime.now(UTC)
+    changed_ts = _parse_updated_since(updated_since)
+    if changed_ts is not None:
+        base = base.where(_changed_since(changed_ts))
+        count_stmt = count_stmt.where(_changed_since(changed_ts))
 
     total = (await db.execute(count_stmt)).scalar_one()
     rows = (
@@ -548,6 +677,7 @@ async def list_hearings(
 
     return HearingListOut(
         total=total,
+        as_of=as_of,
         hearings=[
             HearingListItem(
                 hearing_id=h.id,
@@ -563,6 +693,8 @@ async def list_hearings(
                 segment_count=n,
                 has_transcript=n > 0,
                 transcript_provisional=is_provisional(h.post_processing_flags),
+                has_video=bool(h.video_url) and not is_provisional(h.post_processing_flags),
+                ingest_status_at=h.ingest_status_at,
                 has_summary=False,
                 summary=None,
                 summary_model=None,

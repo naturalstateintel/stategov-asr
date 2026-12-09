@@ -8,3 +8,10 @@ description = "Test fixture IDs (non-credentials)"
 paths = [
   '''tests/test_local_hearings_db\.py$''',
 ]
+
+[[allowlists]]
+description = "IANA timezone name America/Chicago matched on ZoneInfo.key in test"
+condition = "AND"
+paths = ['''^tests/test_w106k_media_gaps\.py$''']
+regexTarget = "line"
+regexes = ['''LEGISLATURE_TZ\.key == "America/Chicago"''']

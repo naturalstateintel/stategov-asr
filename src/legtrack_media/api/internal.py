@@ -18,6 +18,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import stages
 from ..account_purge import purge_account
 from ..auth import allowed_issuers, require_internal_token
 from ..db import get_session
@@ -231,6 +232,72 @@ async def _adopt_provisional(
     )
 
 
+async def _mark_ready(db: AsyncSession, hearing_id: uuid.UUID, payload: HearingReadyPayload) -> None:
+    """The `ready` stage (stages.py): the recording's Bunny URLs landed. Never
+    fails the ready call; the first arrival is kept on a VPS retry."""
+    try:
+        await stages.record(
+            db, hearing_id, "ready", detail={"audio": payload.audio_url is not None}
+        )
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        log.exception("ready stage write failed for %s", hearing_id)
+
+
+class StageIn(BaseModel):
+    stage: str = Field(..., max_length=32)
+    # When the stage happened, if not now (the VPS reports a live end it saw earlier).
+    at: datetime | None = None
+    detail: dict | None = None
+
+
+class StageOut(BaseModel):
+    hearing_id: uuid.UUID
+    stage: str
+    recorded: bool
+
+
+async def _hearing_by_key(db: AsyncSession, key: str) -> Hearing | None:
+    """A hearing by media UUID or by ArkLeg hearing id (what the VPS knows)."""
+    try:
+        cond = Hearing.id == uuid.UUID(key)
+    except ValueError:
+        cond = Hearing.arkleg_hearing_id == key
+    return (await db.execute(select(Hearing).where(cond))).scalar_one_or_none()
+
+
+@router.post("/hearings/{hearing_key}/stage", response_model=StageOut)
+async def record_stage(
+    body: StageIn,
+    db: DbSession,
+    hearing_key: str = Path(..., max_length=128),
+) -> StageOut:
+    """Record one post-meeting stage for a hearing (stages.py), from the VPS
+    downloader (`live_ended`, `vod_final`, `downloaded`) or the-clip-api
+    (`clip_snapshot`). Idempotent: the first arrival is kept."""
+    if body.stage not in stages.STAGE_ORDER:
+        raise HTTPException(status_code=422, detail=f"unknown stage {body.stage!r}")
+    hearing = await _hearing_by_key(db, hearing_key)
+    if hearing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    at = body.at
+    if at is not None:
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=UTC)
+        # A clock far ahead would poison the latency stats; clamp to now.
+        at = min(at, datetime.now(UTC))
+    wrote = await stages.record(db, hearing.id, body.stage, at=at, detail=body.detail)
+    await db.commit()
+    return StageOut(hearing_id=hearing.id, stage=body.stage, recorded=wrote)
+
+
+@router.get("/stats/stages")
+async def stage_latency(db: DbSession, days: int = 7) -> dict:
+    """p50/p90 seconds per post-meeting stage over the last `days` days."""
+    return await stages.latency_stats(db, max(1, min(days, 90)))
+
+
 @router.post("/hearings/ready", response_model=HearingStateResponse)
 async def hearing_ready(
     payload: HearingReadyPayload, db: DbSession
@@ -278,7 +345,9 @@ async def hearing_ready(
     if existing_id is None and payload.sliq_content_id and payload.transcript_source != "external":
         provisional = await _provisional_row(db, payload)
         if provisional is not None:
-            return await _adopt_provisional(db, provisional, payload, resolved_meeting_id)
+            adopted = await _adopt_provisional(db, provisional, payload, resolved_meeting_id)
+            await _mark_ready(db, adopted.id, payload)
+            return adopted
 
     # A NEW arkleg_hearing_id may still be a duplicate of a hearing we already
     # hold under a differently-punctuated/truncated slug. The row is inserted
@@ -389,6 +458,8 @@ async def hearing_ready(
             select(Hearing).where(Hearing.arkleg_hearing_id == payload.arkleg_hearing_id)
         )
     ).scalar_one()
+    if row.superseded_by_hearing_id is None:
+        await _mark_ready(db, row.id, payload)
 
     return HearingStateResponse(
         id=row.id,
@@ -557,6 +628,8 @@ async def import_transcript(
         hearing.assemblyai_transcript_id = payload.assemblyai_transcript_id
     if rows and hearing.ingest_status in ("downloaded", "pending"):
         hearing.ingest_status = "transcribing"  # not "matched" yet — speakers may be unresolved
+    if rows:
+        await stages.record(db, hearing.id, "transcript_ready", detail={"source": "import"})
 
     await db.commit()
     return TranscriptImportResponse(hearing_id=hearing.id, segments_written=len(rows))
@@ -762,6 +835,8 @@ async def stats(db: DbSession) -> dict:
             ),
         },
         "voice_profiles": profiles_total,
+        # Post-meeting latency (stages.py): p50/p90 per stage over a week.
+        "stage_latency": await stages.latency_stats(db, 7),
     }
 
 
