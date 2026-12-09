@@ -19,3 +19,17 @@ def _no_hidden_bill_fetch(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(hidden_bills, "_fetch", _none)
     yield
     hidden_bills.reset_cache()
+
+
+@pytest.fixture(autouse=True)
+def _no_recap_notify_post(monkeypatch: pytest.MonkeyPatch):
+    """The sweep tells platform-api when it stores a recap
+    (legtrack_media.ai_content.recap_notify). No test may reach the network
+    for it: the POST is refused unless a test replaces `recap_notify._post`."""
+    from legtrack_media.ai_content import recap_notify
+
+    async def _refused(url: str, payload: dict, token: str) -> int:
+        raise AssertionError("a test tried to POST a recap to platform-api")
+
+    monkeypatch.setattr(recap_notify, "_post", _refused)
+    yield

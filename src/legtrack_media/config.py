@@ -74,6 +74,14 @@ class Settings(BaseSettings):
 
     # Platform API base — for reading committees, legislators, scheduled meetings
     platform_api_base: str = "http://localhost:8000"
+    # Shared secret for telling platform-api a cited recap is stored
+    # (ai_content/recap_notify.py, header x-stategov-service-token), the same
+    # value as platform-api's PLATFORM_SERVICE_TOKEN. Empty or shorter than 32
+    # characters = no notification. environment secrets: stateleg-v2 PLATFORM_SERVICE_TOKEN.
+    platform_service_token: str = ""
+    # Only a recap of a hearing this recent is announced; a backfilled recap
+    # of an older hearing is stored and never mailed.
+    recap_notify_max_age_days: int = 3
 
     # Clerk — admin auth (shared with platform)
     clerk_issuer: str = ""

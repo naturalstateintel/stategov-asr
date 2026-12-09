@@ -43,7 +43,7 @@ from ..models import (
     HearingRecap,
     TranscriptSegment,
 )
-from . import budget, moments, recaps
+from . import budget, moments, recap_notify, recaps
 from .llm import Complete, estimate_usd, openrouter_complete
 from .transcript import load_prompt_transcript
 
@@ -271,6 +271,8 @@ async def process_hearing(hearing: Hearing, complete: Complete, result: SweepRes
     if want_recap:
         outline = recaps.chapter_outline(chapters)
         instruction = recaps.RECAP_JSON_INSTRUCTION + (f"\n\n{outline}" if outline else "")
+        stored_bills: list[str | None] | None = None
+        sentences: list[dict] = []
         try:
             out = await _call(
                 complete, task="recap", model=s.recaps_model, hearing_id=hearing.id,
@@ -295,6 +297,10 @@ async def process_hearing(hearing: Hearing, complete: Complete, result: SweepRes
                     ))
                     await set_status(db, hearing.id, "recap", "stored", gate=meta.line())
                     result.recaps_stored += 1
+                    # The measures this hearing's chapters and moments name, for the hand-off below.
+                    stored_bills = [c.bill for c in chapters] + list((await db.execute(
+                        select(HearingMoment.bill).where(HearingMoment.hearing_id == hearing.id)
+                    )).scalars())
             log.info("ai content: recap %s: %s", meta.line(), tag)
         except BudgetStopError:
             raise
@@ -303,6 +309,9 @@ async def process_hearing(hearing: Hearing, complete: Complete, result: SweepRes
             async with session_scope() as db:
                 await set_status(db, hearing.id, "recap", "failed", error=f"{type(exc).__name__}: {exc}"[:200])
             result.failed += 1
+        if stored_bills is not None:
+            # Committed: tell platform-api, which delivers it to the people covering the hearing.
+            await recap_notify.notify_recap_ready(hearing, sentences, stored_bills)
 
 
 def default_complete() -> Complete | None:
