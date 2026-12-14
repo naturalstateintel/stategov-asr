@@ -45,7 +45,7 @@ from ..models import (
 )
 from . import budget, moments, recap_notify, recaps
 from .llm import Complete, estimate_usd, openrouter_complete
-from .transcript import load_prompt_transcript
+from .transcript import PromptTranscript, load_prompt_transcript
 
 log = logging.getLogger("media.ai_content")
 
@@ -185,6 +185,91 @@ async def _call(
     return out
 
 
+@dataclass
+class _RecapPass:
+    model: str
+    parsed: bool
+    sentences: list[dict]
+    meta: recaps.RecapMeta
+    gaps: list[str]
+    repaired: bool
+    repair_attempted: bool = False
+    budget_stopped_after_first: bool = False
+
+
+async def _generate_recap(
+    complete: Complete, hearing: Hearing, pt: PromptTranscript, chapters: list[HearingChapter],
+    limits: recaps.RecapBudget, result: SweepResult, backfill: bool,
+    *, effective_duration_ms: int | None, last_seg_end_ms: int | None,
+) -> _RecapPass:
+    async def propose(instruction: str, *, repair: bool = False) -> _RecapPass:
+        out = await _call(
+            complete, task="recap_repair" if repair else "recap",
+            model=get_settings().recaps_model, hearing_id=hearing.id,
+            transcript=pt.text, instruction=instruction,
+            max_tokens=recaps.MAX_OUTPUT_TOKENS, result=result, backfill=backfill,
+        )
+        parsed = moments.parse_json_loose(out.text)
+        if parsed is not None and not isinstance(parsed.get("sentences"), list):
+            parsed = None
+        sentences, meta = recaps.gate_recap(
+            pt.segments, parsed, pt.title, max_sentences=limits.hard_max,
+        )
+        gaps = recaps.find_coverage_gaps(
+            meta.survivors, chapters, effective_duration_ms, last_seg_end_ms=last_seg_end_ms,
+        )
+        return _RecapPass(out.model, parsed is not None, sentences, meta, gaps, repair, repair_attempted=repair)
+
+    first = await propose(recaps.recap_instruction(limits, chapters))
+    # Skip repair when the first draft is already storable with zero coverage
+    # gaps and at most one minor grounding drop (avoid paying a second call for
+    # e.g. 9/10 with full coverage on a tight weekly budget).
+    if first.parsed and first.sentences and not first.gaps and (
+        first.meta.grounding_drops == 0
+        or (first.meta.evaluated > 0 and first.meta.kept / first.meta.evaluated >= 0.85)
+    ):
+        return first
+
+    instruction = recaps.repair_instruction(limits, chapters, first.meta, first.gaps, pt.segments)
+    try:
+        second = await propose(instruction, repair=True)
+    except BudgetStopError:
+        if first.sentences:
+            # Store the already paid-for valid first draft before stopping the sweep.
+            first.repair_attempted = True
+            first.budget_stopped_after_first = True
+            return first
+        raise
+    except Exception:
+        if not first.sentences:
+            raise
+        log.exception("ai content: repair failed, keeping valid first recap for %s", hearing.id)
+        first.repair_attempted = True
+        return first
+
+    first.repair_attempted = True
+    if not first.sentences:
+        # If pass 1 parsed cleanly (gated_out) and repair was unparseable, keep
+        # pass 1's gated_out outcome instead of retrying 3x as `failed`.
+        if first.parsed and not second.parsed:
+            return first
+        return second
+
+    if not second.sentences:
+        return first
+
+    # Prefer fewer uncovered chapters inside gaps, then fewer gap blocks, then
+    # more grounded sentences — while refusing a thin repair that slashes count.
+    f_uncov = recaps.gap_chapter_count(first.gaps)
+    s_uncov = recaps.gap_chapter_count(second.gaps)
+    min_acceptable_kept = max(recaps.MIN_KEPT, first.meta.kept - 1) if s_uncov < f_uncov else first.meta.kept
+    if second.meta.kept >= min_acceptable_kept and (
+        s_uncov, len(second.gaps), -second.meta.kept
+    ) < (f_uncov, len(first.gaps), -first.meta.kept):
+        return second
+    return first
+
+
 async def process_hearing(hearing: Hearing, complete: Complete, result: SweepResult, *, force: bool = False) -> None:
     s = get_settings()
     async with session_scope() as db:
@@ -269,33 +354,40 @@ async def process_hearing(hearing: Hearing, complete: Complete, result: SweepRes
             result.failed += 1
 
     if want_recap:
-        outline = recaps.chapter_outline(chapters)
-        instruction = recaps.RECAP_JSON_INSTRUCTION + (f"\n\n{outline}" if outline else "")
+        last_seg_end_ms = max((seg.end_ms for seg in pt.segments.values()), default=0) or None
+        effective_duration_ms = hearing.duration_ms or last_seg_end_ms
+        limits = recaps.recap_budget(effective_duration_ms, chapters)
         stored_bills: list[str | None] | None = None
         sentences: list[dict] = []
+        stop_after_store = False
         try:
-            out = await _call(
-                complete, task="recap", model=s.recaps_model, hearing_id=hearing.id,
-                transcript=pt.text, instruction=instruction,
-                max_tokens=recaps.MAX_OUTPUT_TOKENS, result=result, backfill=backfill,
+            draft = await _generate_recap(
+                complete, hearing, pt, chapters, limits, result, backfill,
+                effective_duration_ms=effective_duration_ms, last_seg_end_ms=last_seg_end_ms,
             )
-            parsed = moments.parse_json_loose(out.text)
-            sentences, meta = recaps.gate_recap(pt.segments, parsed, pt.title)
+            stop_after_store = draft.budget_stopped_after_first
+            sentences = draft.sentences
+            meta = draft.meta
+            detail = dict(
+                gate=meta.line(), prompt=recaps.PROMPT_VERSION, tier=limits.tier,
+                repaired=draft.repaired, repair_attempted=draft.repair_attempted,
+                coverage_gaps=len(draft.gaps), chapters=len(chapters),
+            )
             async with session_scope() as db:
-                if parsed is None:
-                    await set_status(db, hearing.id, "recap", "failed", error="unparseable")
+                if not draft.parsed:
+                    await set_status(db, hearing.id, "recap", "failed", error="unparseable", **detail)
                     result.failed += 1
                 elif not sentences:
-                    await set_status(db, hearing.id, "recap", "gated_out", gate=meta.line())
+                    await set_status(db, hearing.id, "recap", "gated_out", **detail)
                     result.gated_out += 1
                 elif (await db.execute(select(exists().where(HearingRecap.hearing_id == hearing.id)))).scalar():
                     log.info("ai content: recap already stored, keeping it: %s", tag)
                 else:
                     db.add(HearingRecap(
-                        hearing_id=hearing.id, sentences=sentences, model=out.model,
+                        hearing_id=hearing.id, sentences=sentences, model=draft.model,
                         prompt_version=recaps.PROMPT_VERSION, dropped=meta.proposed - meta.kept,
                     ))
-                    await set_status(db, hearing.id, "recap", "stored", gate=meta.line())
+                    await set_status(db, hearing.id, "recap", "stored", **detail)
                     result.recaps_stored += 1
                     # The measures this hearing's chapters and moments name, for the hand-off below.
                     stored_bills = [c.bill for c in chapters] + list((await db.execute(
@@ -312,6 +404,8 @@ async def process_hearing(hearing: Hearing, complete: Complete, result: SweepRes
         if stored_bills is not None:
             # Committed: tell platform-api, which delivers it to the people covering the hearing.
             await recap_notify.notify_recap_ready(hearing, sentences, stored_bills)
+        if stop_after_store:
+            raise BudgetStopError
 
 
 def default_complete() -> Complete | None:
