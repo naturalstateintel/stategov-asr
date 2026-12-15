@@ -890,3 +890,33 @@ def test_recap_real_asr_shorthand_years_titles_and_saint():
     assert recaps.check_sentence(
         "Insurance Commissioner Jimmy Harris spoke on the deductible.", [m[1]], "", all_segs=m
     ) is None
+
+
+def test_corroboration_and_short_turn_title_boundary():
+    title = "Missy Irvin asks about costs"
+    def check(good, bad):
+        segments = [seg(0, verified_name="Missy Irvin", source_method="verified_auto", end_ms=good),
+                    seg(1, police_name="Missy Irvin", end_ms=20000 + bad)]
+        assert moments._identity_passes(segments[:1])
+        assert not moments._identity_passes(segments)
+        return moments.police_title_names(title, segments, "")
+    assert check(8000, 2000) == title
+    assert check(7999, 2000) is None
+    assert check(30000, 3000) is None
+
+
+def test_published_verification_sources_and_prompt():
+    from types import SimpleNamespace
+
+    from legtrack_media.ai_content.transcript import fold_segments
+    from legtrack_media.speakers.published import SpeakerNamer
+
+    lid = uuid.uuid4()
+    namer = SpeakerNamer({"bulk"}, {lid: "Missy Irvin"}, {})
+    assert namer(lid, None, "manual", "bulk") is None
+    assert namer(lid, None, "manual", "A").verification_source == "human"
+    assert namer(lid, None, "verified_auto", "A").verification_source == "corroborated"
+    assert not namer(lid, None, "speaker_v2", "A").verified
+    row = SimpleNamespace(idx=1, legislator_id=lid, external_speaker_id=None, diarization_label="A",
+                          source_method="verified_auto", text="I move.", start_ms=0, end_ms=5000)
+    assert fold_segments([row], namer).segments[0].source_method == "verified_auto"

@@ -51,7 +51,7 @@ async def bill_witnesses(
         FROM meetings h
         JOIN transcript_segments ts ON ts.hearing_id = h.id
         JOIN external_speakers e ON e.id = ts.external_speaker_id
-        WHERE ts.source_method = :verified AND ts.legislator_id IS NULL
+        WHERE ts.source_method IN (:verified, 'verified_auto') AND ts.legislator_id IS NULL
           AND (EXISTS (
               SELECT 1 FROM chapters c WHERE c.hearing_id = h.id AND c.bill = :bill
                 AND ts.start_ms >= c.start_ms AND (c.end_ms IS NULL OR ts.end_ms <= c.end_ms)
@@ -61,10 +61,10 @@ async def bill_witnesses(
                 AND m.external_speaker_id = ts.external_speaker_id
                 AND ts.idx BETWEEN m.seg_start_idx AND m.seg_end_idx
           ))
-          AND NOT EXISTS (
+          AND (ts.source_method = 'verified_auto' OR NOT EXISTS (
             SELECT 1 FROM speaker_confirmations sc WHERE sc.hearing_id = ts.hearing_id
                 AND sc.diarization_label = ts.diarization_label AND sc.detail->>'source' = :bulk
-          )
+          ))
         GROUP BY h.platform_scheduled_meeting_id, h.duration_ms, h.post_processing_flags, e.display_name
     """),
         {

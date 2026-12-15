@@ -110,3 +110,21 @@ def test_fusion_only_names_turns_still_unnamed_as_chair():
     assert res.named[0] == GILMORE and res.how[0] == "anchor"
     assert all(res.named[i] == TUCKER and res.how[i] == "chair" for i in range(1, 5))
     assert "chair" not in name_hearing(tv, sig, LIB, turn_ms=dict.fromkeys(tv, 5000)).how.values()
+
+
+def test_inbound_titles_and_scoped_cochair_margin():
+    cue = {0: "Call this meeting to order.", 1: "Mr. Chair,", 2: "Go ahead.",
+           3: "Madam Chair.", 4: "Thank you.", 5: "Motion has been made."}
+    tv = {i: np.array([1., 0.]) for i in (0, 2, 4, 5)}
+    ros = roster(tucker="co_chair", gilmore="co_chair")
+    def score(x):
+        return np.array([x, np.sqrt(1 - x*x)])
+    lib = {TUCKER: score(.68), GILMORE: score(.45), "other": score(.67)}
+    def identify():
+        return chair_step(tv, list(cue.values()), cue, {}, lib, ros, ChairParams(role=True))[0]
+    assert identify() == dict.fromkeys(tv, TUCKER)
+    lib["other"] = score(.7)
+    assert not identify()
+    lib["other"] = score(.32)
+    lib[GILMORE] = score(.58)
+    assert not identify()

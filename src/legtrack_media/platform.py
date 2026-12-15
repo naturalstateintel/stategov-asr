@@ -347,3 +347,25 @@ async def resolve_scheduled_meeting_by_slug(slug: str) -> UUID | None:
     except (KeyError, ValueError, TypeError) as exc:
         logger.warning("platform by-slug %r: bad response %s", slug, exc)
         return None
+
+
+async def get_context_keyterms(meeting_id: object) -> list[str]:
+    """Ordered ASR hints. An absent or unusable pack falls back to the roster."""
+    from .transcription import MAX_CONTEXT_KEYTERMS
+
+    if not meeting_id:
+        return []
+    base = get_settings().platform_api_base.rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            response = await client.get(f"{base}/api/hearings/{meeting_id}/context-pack")
+            if response.status_code != 200:
+                return []
+            pack = response.json()
+    except (httpx.HTTPError, ValueError):
+        return []
+    terms = pack.get("keyterms") if isinstance(pack, dict) else None
+    if not isinstance(terms, list):
+        return []
+    return list(dict.fromkeys(t.strip() for t in terms
+                              if isinstance(t, str) and 1 <= len(t.split()) <= 6))[:MAX_CONTEXT_KEYTERMS]

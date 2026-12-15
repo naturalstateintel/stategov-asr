@@ -2,7 +2,7 @@
 
 Both passes see exactly what the public reader sees (the dedup trim, and only
 names that clear the D16b publish bar). One step stricter for the prompt: a
-segment is labelled with a name only when a person verified it. Automatic
+segment is labelled with a name only after human verification or independent corroboration. Automatic
 (speaker ID v2) names are public but marked automatic, and an AI title or
 recap sentence must never turn an automatic guess into a stated fact, so the
 model sees those segments as "Unidentified speaker X".
@@ -101,7 +101,7 @@ def fold_segments(rows: list, namer, any_name: NameLookup | None = None) -> Prom
                 label=published.name,
                 legislator_id=s.legislator_id,
                 external_speaker_id=None if s.legislator_id is not None else s.external_speaker_id,
-                source_method="manual",
+                source_method=s.source_method,
                 verified_name=published.name,
             )
         else:

@@ -64,3 +64,14 @@ def test_is_personal_name():
     assert is_personal_name("Hugh McDonnell")
     assert not is_personal_name("Josh")  # single token
     assert not is_personal_name("")
+
+
+def test_full_names_and_long_single_turns():
+    for lead in ("I'm", "I\u2019m", "I am", "My name is", "My name's", "This is"):
+        text = "Good morning. " * 10 + lead + " Dr. Cameron Christie. " + "My testimony today. " * 30
+        assert find_self_intro(text) == ("Cameron Christie", 140)
+    for text in ("I'm here with Dr. Patel", "I'm with WorkEd Consulting", "I'm not Cameron Christie",
+                 "My name is Jim Hudson. This is Jane Doe.", "I am Here With Jane Doe",
+                 "This is House Bill 123.", "I am Representative Beck.", "This is Senate Resolution 4.",
+                 "x " * 81 + "This is Jim Hudson.", "This is a new program."):
+        assert find_self_intro(text) is None

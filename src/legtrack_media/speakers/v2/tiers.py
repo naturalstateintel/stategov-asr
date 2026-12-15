@@ -75,7 +75,7 @@ def addresses(text: str | None, name: str) -> bool:
 def tier(method: str, score: float | None, vetted: bool = True, addressed: bool = False) -> str:
     if not vetted or addressed:
         return SUGGEST
-    if method in ("anchor", "chair") or method.startswith("turn-"):
+    if method in ("anchor", "chair", "short-inherit") or method.startswith("turn-"):
         return AUTO
     if score is None:
         return SUGGEST

@@ -15,7 +15,7 @@ no speaker identity is served.
 
 `speaker` (a legislator id) narrows transcripts to lines attributed to that
 person under the same bar as the public transcript's names
-(speakers/published.py): source_method 'speaker_v2', or 'manual' on a label
+(speakers/published.py): source_method 'speaker_v2', 'verified_auto', or 'manual' on a label
 the 2026-06-02 cluster_bulk pass did not touch. A filter never reaches past
 what a reader of the transcript could already see, so a legislator the
 platform roster has no name for matches nothing. Moments span several voices,
@@ -141,7 +141,7 @@ def _hearing_filters(body: InternalSearchIn) -> list:
 _SPEAKER_SQL = f"""
     ts.legislator_id = CAST(:speaker AS uuid)
     AND (
-        ts.source_method = '{AUTO_METHOD}'
+        ts.source_method = '{AUTO_METHOD}' OR ts.source_method = 'verified_auto'
         OR (ts.source_method = '{VERIFIED_METHOD}' AND NOT EXISTS (
             SELECT 1 FROM speaker_confirmations sc
             WHERE sc.hearing_id = ts.hearing_id

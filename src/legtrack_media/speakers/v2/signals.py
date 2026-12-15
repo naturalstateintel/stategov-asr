@@ -40,6 +40,11 @@ from .reader import (
 # the recognition must sit at the end of the chair's turn.
 RECOG_MAX_GAP_MS = 4000
 RECOG_TAIL_CHARS = 40
+_MEMBER = r"(?:representative|senator|rep\.?|sen\.?)\s+(?P<name>[A-Z][a-zA-Z'\u2019-]+)"
+_BARE = re.compile(r"(?:^|[.!?]\s*)" + _MEMBER + r"[.!?]?\s*$", re.I)
+_BACK = re.compile(r"^\s*(?:thank you[,\s]+" + _MEMBER + r"\b)", re.I)
+_DIRECT = re.compile(r"^\s*" + _MEMBER + r",\s*(?:I\b|that\b|thank\b|your\b|yes\b|no\b)", re.I)
+_SURNAME = re.compile(r"^\s*([A-Z][a-zA-Z'\u2019-]+)\s+with\s+[A-Z][\w&-]+")
 _SELF = re.compile(r"\b(my name is|i am|i'm|this is)\b", re.I)
 
 
@@ -57,40 +62,66 @@ def _resolve_intro(name: str, text: str, legislators: list[dict], witnesses: lis
 
 
 def regex_signals(turns: list[Any], legislators: list[dict], witnesses: list[str],
-                  known_externals: list[str]) -> tuple[dict[int, dict], dict[str, Identity]]:
+                  known_externals: list[str], *, cues: dict | None = None) -> tuple[dict[int, dict], dict[str, Identity]]:
     """Self-intro and chair-recognition cues per turn. `turns` = segments in order."""
     leg_surnames = {t[-1] for r in legislators if (t := _name_toks(r.get("full_name") or "", set()))}
     rows: dict[int, dict] = {}
     ids: dict[str, Identity] = {}
 
+    def record(i, ident, kind, source, quote):
+        if cues is not None:
+            cues.setdefault(i, []).append({"key": ident.key, "cue_kind": kind,
+                                           "cue_start_ms": int(source.start_ms), "cue_seg_idx": int(source.idx), "cue_quote": quote.strip()})
+
     def put(i: int, fam: str, ident: Identity) -> None:
-        rows.setdefault(i, {"text": "", "intro": ""})[fam] = ident.key
+        row = rows.setdefault(i, {"text": "", "intro": ""})
+        if row.get("conflict") or any(row[f] and row[f] != ident.key for f in ("text", "intro")):
+            row.update(text="", intro="", conflict=True)
+        else:
+            row[fam] = ident.key
         ids[ident.key] = ident
 
     for p, s in enumerate(turns):
         text = s.text or ""
-        if not text or SEAT_REF.search(text):
+        if not text or SEAT_REF.search(text) or ROLL_CALL_MARKERS.search(text):
             continue
         hit = find_self_intro(text)
-        if hit and not ROLL_CALL_MARKERS.search(text):
+        if hit:
             ident = _resolve_intro(hit[0], text, legislators, witnesses, known_externals, leg_surnames)
             if ident:
+                record(int(s.idx), ident, "self_intro", s, text[hit[1]:hit[1]+200])
                 put(int(s.idx), "intro", ident)
                 put(int(s.idx), "text", ident)
+        elif cues is not None and (m := _SURNAME.match(text)):
+            # A surname alone may corroborate an external voice, never seed fusion.
+            hits = {ext_identity(n).key: ext_identity(n) for n in witnesses + known_externals
+                    if n.split() and n.split()[-1].casefold() == m[1].casefold()}
+            if len(hits) == 1 and m[1].casefold() not in leg_surnames:
+                record(int(s.idx), next(iter(hits.values())), "surname_org", s, text[:160])
+        if p and (m := _BACK.match(text) or _DIRECT.match(text)):
+            prev = turns[p-1]
+            leg = match_legislator(m["name"], legislators)
+            if leg and 0 <= int(s.start_ms) - int(prev.end_ms) <= RECOG_MAX_GAP_MS:
+                who = leg_identity(next(r for r in legislators if str(r["id"]) == leg[0]))
+                record(int(prev.idx), who, "back_address", s, text[:160])
+                put(int(prev.idx), "text", who)
         if p + 1 >= len(turns):
             continue
         nxt = turns[p + 1]
-        if int(nxt.start_ms) - int(s.end_ms) > RECOG_MAX_GAP_MS:
+        if not 0 <= int(nxt.start_ms) - int(s.end_ms) <= RECOG_MAX_GAP_MS:
             continue
         rec: dict[str, Identity] = {}
-        for rx in (RECOGNIZE_TAIL, RECOGNIZE_LEAD):
+        for rx in (RECOGNIZE_TAIL, RECOGNIZE_LEAD, _BARE):
             for m in rx.finditer(text):
                 if m.end() < len(text) - RECOG_TAIL_CHARS:
+                    continue
+                if rx is _BARE and len(text) - m.start("name") > RECOG_TAIL_CHARS:
                     continue
                 leg = match_legislator(clean_name(m.group("name")) or "", legislators)
                 if leg is not None:
                     r = next(r for r in legislators if str(r.get("id")) == leg[0])
                     rec[leg[0]] = leg_identity(r)
+                    record(int(nxt.idx), rec[leg[0]], "chair_tail", s, text[-160:])
         if len(rec) == 1 and not rows.get(int(nxt.idx), {}).get("intro"):
             put(int(nxt.idx), "text", next(iter(rec.values())))
     return rows, ids
@@ -105,6 +136,9 @@ def merge_llm(rows: dict[int, dict], ids: dict[str, Identity], llm_ok: dict[int,
         ident: Identity = c["identity"]
         ids.setdefault(ident.key, ident)
         r = rows.setdefault(i, {"text": "", "intro": ""})
+        if r.get("conflict"):
+            st["llm_disagreed"] += 1
+            continue
         cur = [k for k in (r["text"], r["intro"]) if k]
         if any(k != ident.key and not same_person(ids[k].display_name, ident.display_name) for k in cur):
             r["text"] = r["intro"] = ""

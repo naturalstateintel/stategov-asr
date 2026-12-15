@@ -231,6 +231,7 @@ def verify(
     legislators: list[dict],
     witnesses: list[str],
     known_externals: list[str],
+    *, conflicts: set[int] | None = None,
 ) -> tuple[dict[int, dict], dict[str, int]]:
     """Check each raw claim against the transcript. `turns` are the hearing's segments
     in order (objects with .idx/.text). Returns (segment idx -> accepted claim with
@@ -277,6 +278,8 @@ def verify(
     conflicted = [i for i, v in ok.items() if v.get("conflict")]
     for i in conflicted:
         del ok[i]
+    if conflicts is not None:
+        conflicts.update(conflicted)
     if conflicted:
         bad["conflict"] += len(conflicted)
     return ok, dict(bad)

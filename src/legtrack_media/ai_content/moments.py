@@ -9,7 +9,7 @@ transcript:
   sentence end within the length cap
 - start/end: the real segments' timestamps
 - score: below MIN_SCORE never ships
-- speaker: named only when a person verified every segment of the primary
+- speaker: named only after verification of every segment of the primary
   identity; otherwise the moment ships unnamed, and a member_remarks moment
   with no verified name is held out entirely
 - bill: kept only when the token is actually said in the range; when the
@@ -287,7 +287,7 @@ def normalize_title(raw: str) -> str:
 
 
 def _identity_passes(segs: list[PromptSegment]) -> bool:
-    return all(s.source_method == "manual" and s.verified_name for s in segs)
+    return all(s.source_method in ("manual", "verified_auto") and s.verified_name for s in segs)
 
 
 HONORIFIC_RE = r"(?:Rep|Sen|Representative|Senator|Chairman|Chairwoman|Chair)\.?"
@@ -330,7 +330,11 @@ def police_title_names(title: str, segs: list[PromptSegment], range_text: str) -
         if not m:
             continue
         if not _identity_passes(sp_segs):
-            return None
+            # Only title policing tolerates brief interjections. Chip verification stays strict.
+            durations = [max(0, s.end_ms - s.start_ms) for s in sp_segs]
+            unverified = [d for s, d in zip(sp_segs, durations, strict=True) if not _identity_passes([s])]
+            if not sum(durations) or any(d >= 3000 for d in unverified) or 5 * sum(unverified) > sum(durations):
+                return None
         honorific = (m.group(1) or "").strip()
         if honorific:
             grounded = any(

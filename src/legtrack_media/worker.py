@@ -46,7 +46,7 @@ from .models import (
     TranscriptSegment,
     VoiceProfile,
 )
-from .platform import get_committee_members, get_legislators
+from .platform import get_committee_members, get_context_keyterms, get_legislators
 from .platform_link import relink_unlinked
 from .rematch import rematch_pending
 from .speakers.embeddings import extract_speaker_embeddings_from_url
@@ -296,7 +296,9 @@ async def process_one_hearing(hearing: Hearing) -> str:
     # for the long-running CPU-heavy embedding extraction.
     async with session_scope() as db:
         segments = await load_segments(db, hearing.id)
-        profiles = await load_voice_profiles(db)
+        settings = get_settings()
+        skip_v1 = getattr(settings, "speaker_v2_mode", "off") == "live" and not settings.v1_write_names
+        profiles = [] if skip_v1 else await load_voice_profiles(db)
     if not segments:
         log.warning("  no segments; reverting to status=downloaded to re-submit")
         async with session_scope() as db:
@@ -313,7 +315,8 @@ async def process_one_hearing(hearing: Hearing) -> str:
         # Transcript readiness must not depend on optional identity enrollment.
         # Preserve anonymous labels as actionable review work, without extracting
         # biometric embeddings or assigning any name against untrusted profiles.
-        log.warning("  no trusted voice profiles; transcript ready, speaker review required")
+        if not skip_v1:
+            log.warning("  no trusted voice profiles; transcript ready, speaker review required")
         embeddings_by_label = {
             s.diarization_label: [] for s in segments
             if s.diarization_label and s.source_method == "unknown" and not is_repair_piece(s.evidence)
@@ -536,7 +539,7 @@ async def process_one_hearing(hearing: Hearing) -> str:
             except Exception:
                 log.exception("  evidence pass failed (non-fatal) for %s", hearing.id)
 
-        if not profiles:
+        if not profiles and not skip_v1:
             await db.execute(text(
                 "UPDATE hearings SET post_processing_flags = "
                 "COALESCE(post_processing_flags, '{}'::jsonb) || CAST(:flags AS jsonb) WHERE id=:id"
@@ -708,7 +711,7 @@ def _build_review_row(
     # a much bigger blast radius for no behavioral gain.
     candidates = [
         {"voice_profile_id": str(m.legislator_id), "similarity": round(m.similarity, 4)}
-        for m in top_matches(label_centroid, profiles, n=3)
+        for m in (top_matches(label_centroid, profiles, n=3) if profiles else [])
     ]
     return {
         "hearing_id": hearing.id,
@@ -974,16 +977,15 @@ async def transcribe_one_hearing(hearing: Hearing) -> str:
         word_boost: list[str] = []
         if settings.assemblyai_word_boost:
             try:
+                terms = await get_context_keyterms(getattr(hearing, "platform_scheduled_meeting_id", None))
                 names: list[str] = []
-                if hearing.jurisdiction == LOCAL_JURISDICTION:
-                    pass  # no legislator roster for a local body
-                elif hearing.committee_id_ext:
+                if not terms and hearing.jurisdiction != LOCAL_JURISDICTION and hearing.committee_id_ext:
                     members = await get_committee_members(hearing.committee_id_ext)
                     names = [n for m in members if (n := m.get("full_name"))]
-                if not names and hearing.jurisdiction != LOCAL_JURISDICTION:
+                if not terms and not names and hearing.jurisdiction != LOCAL_JURISDICTION:
                     roster = await get_legislators(getattr(hearing, "jurisdiction", None))
                     names = [n for r in roster if (n := r.get("full_name"))]
-                word_boost = build_word_boost(names)
+                word_boost = terms or build_word_boost(names)
                 log.info("  word_boost: %d terms", len(word_boost))
             except Exception:
                 log.exception("  word_boost assembly failed; submitting without it")
@@ -1152,7 +1154,7 @@ async def _rematch_pass() -> None:
     failure never stalls ingest; kill via WORKER_REMATCH_ENABLED=0.
     """
     global _last_rematch_monotonic
-    if not REMATCH_ENABLED:
+    if not REMATCH_ENABLED or not get_settings().v1_write_names:
         return
     now = time.monotonic()
     if (

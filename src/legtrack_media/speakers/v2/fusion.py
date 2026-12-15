@@ -63,6 +63,7 @@ class FusionParams:
 
 @dataclass
 class FusionResult:
+    clusters: list[list[int]] = field(default_factory=list, init=False)
     named: dict[int, str] = field(default_factory=dict)       # turn idx -> identity key
     how: dict[int, str] = field(default_factory=dict)         # turn idx -> method
     score: dict[int, float | None] = field(default_factory=dict)
@@ -302,7 +303,8 @@ def _cluster_prop(tv, res: FusionResult, gal, names, cm: _G, src, p: FusionParam
     mem: dict[int, list[int]] = defaultdict(list)
     for i in idx:
         mem[cl[i]].append(i)
-    for ids in mem.values():
+    res.clusters = list(mem.values())
+    for ids in res.clusters:
         free = [i for i in ids if i not in named]
         if not free:
             continue

@@ -4,40 +4,30 @@ Grounded in real AR transcript samples (see docs/m1-text-evidence-spec.md). The
 hard lesson from the adversarial review: AssemblyAI utterances are often
 multi-speaker BLOBS (a 'my name is X' can sit deep inside a 3000+ char segment
 that names several people), so a self-intro is trusted ONLY when it sits at the
-very start of a SHORT, single-turn segment with no second person after it.
+opening of a single turn with no second person after it.
 """
 from __future__ import annotations
 
 import re
 
-# Form A only. Across 400 real sample lines the 'I am'/'I'm' branch had ZERO
-# real name follow-ons (all 'I'm with' / 'I'm the' / 'I'm not'), so it is pure
-# false-positive surface and is intentionally excluded from M1.
-# IGNORECASE is mandatory: the real lines are sentence-capitalized
-# ('My name is Paula Stone', 'Good morning. My name is Hugh McDonnell').
 SELF_INTRO_NAME = re.compile(
-    r"\bmy name is\s+(?P<name>[A-Z][a-zA-Z.'’-]+(?:\s+[A-Z][a-zA-Z.'’-]+){0,2})",
-    re.IGNORECASE,
+    r"(?i:\b(?:my name(?: is|['\u2019]s)|i(?: am|['\u2019]m)|this is)\s+"
+    r"(?:(?:dr|mr|mrs|ms|prof|representative|senator|rep|sen)\.?\s+)?)"
+    r"(?P<name>[A-Z][a-zA-Z'\u2019-]+(?:\s+[A-Z][a-zA-Z'\u2019-]+){1,2})\b"
 )
-
-# A self-intro is trusted only if the phrase begins within the first N chars of
-# the segment (a speaker naming THEMSELVES opens their turn; a 'my name is'
-# buried mid-segment is a different person being quoted/blobbed in).
-INTRO_MAX_START = 40
-# Single-turn gate: real self-intro openings are short; the multi-speaker blobs
-# in the data are 3000-6000+ chars. Anything longer is not one clean turn.
-SINGLE_TURN_MAX_LEN = 300
+INTRO_MAX_START = 160
 
 # Truncate a captured name span at the first clause boundary.
 _BOUNDARY_WORDS = {
-    "and", "with", "the", "from", "of", "i", "i'm", "im", "i've",
+    "representative", "senator", "rep", "sen", "dr", "mr", "mrs", "ms", "prof", "house", "senate", "resolution", "committee", "amendment", "chair", "chairman", "madam",
+    "here", "not", "just", "a", "an", "going", "this", "that", "thank", "your", "our", "today", "and", "with", "the", "from", "of", "i", "i'm", "im", "i've",
     "secretary", "director", "bureau", "department", "division", "office",
     "representing", "on", "for",
 }
 
 # A SECOND person introduced in the same segment => it is a blob, not one turn.
 _SECOND_PERSON = re.compile(
-    r",\s*[A-Z][a-zA-Z.'’-]+\s+[A-Z][a-zA-Z.'’-]+\s*,"  # ", Jessica Moore,"
+    r",\s*[A-Z][a-zA-Z.'\u2019-]+\s+[A-Z][a-zA-Z.'\u2019-]+\s*,"  # ", Jessica Moore,"
 )
 
 # Seat references have NO district/county -> legislator lookup anywhere in the
@@ -63,13 +53,13 @@ ROLL_CALL_MARKERS = re.compile(
 # label' binding collapses onto shared catch-all witness labels in the real
 # data; see docs/m1-text-evidence-spec.md.)
 RECOGNIZE_TAIL = re.compile(
-    r"\b(?:senator|representative|rep\.?|sen\.?)\s+(?P<name>[A-Z][a-zA-Z'’.-]+)"
+    r"\b(?:senator|representative|rep\.?|sen\.?)\s+(?P<name>[A-Z][a-zA-Z'\u2019.-]+)"
     r"\s*,?\s+you(?:'re| are)\s+recogniz",
     re.IGNORECASE,
 )
 RECOGNIZE_LEAD = re.compile(
     r"\b(?:the chair )?recogniz\w*\s+(?:senator|representative|rep\.?|sen\.?)\s+"
-    r"(?P<name>[A-Z][a-zA-Z'’.-]+)",
+    r"(?P<name>[A-Z][a-zA-Z'\u2019.-]+)",
     re.IGNORECASE,
 )
 
@@ -89,34 +79,68 @@ def extract_self_intro_name(raw_name: str) -> str | None:
     head = re.split(r"[.,;:]", raw_name)[0]
     out: list[str] = []
     for tok in head.split():
-        if tok.lower().strip(".,'’") in _BOUNDARY_WORDS:
+        if tok.lower().strip(".,'\u2019") in _BOUNDARY_WORDS:
             break
         out.append(tok)
         if len(out) == 3:
             break
-    name = " ".join(out).strip(" .,'-’")
+    name = " ".join(out).strip(" .,'-\u2019")
     return name or None
+
+
+_NON_PERSON_NAME_TOKENS = {
+    "county", "infrastructure", "investment", "jobs", "commission", "motor", "vehicle",
+    "department", "division", "authority", "university", "college", "district", "association",
+    "arkansas", "municipal", "agency", "bureau", "program", "appropriation", "project", "system", "board",
+}
 
 
 def find_self_intro(text: str) -> tuple[str, int] | None:
     """Return (clean_name, match_start) for a TRUSTED self-intro in `text`, else None.
 
-    Applies all three structural gates: phrase near the segment start, short
-    single-turn segment, and no second person after the captured name.
+    Require a full name near the opening. Length alone does not imply a blob.
     """
-    if not text or len(text) > SINGLE_TURN_MAX_LEN:
+    if not text or ROLL_CALL_MARKERS.search(text):
         return None
     m = SELF_INTRO_NAME.search(text)
-    if m is None or m.start() > INTRO_MAX_START:
+    if not m or m.start() > INTRO_MAX_START:
         return None
-    name = extract_self_intro_name(m.group("name"))
-    if not name:
+    name = extract_self_intro_name(m["name"])
+    if (
+        not name
+        or not is_personal_name(name)
+        or name.lower() in {"little rock", "state government"}
+        or any(t.lower().strip(".,'\u2019") in _NON_PERSON_NAME_TOKENS for t in name.split())
+    ):
         return None
-    # Blob guard: a second "my name is" OR a ", First Last," after this name.
     rest = text[m.end():]
     if SELF_INTRO_NAME.search(rest) or _SECOND_PERSON.search(rest):
         return None
     return name, m.start()
+
+
+_AFFILIATION = re.compile(
+    r"(?i:\b(?:with|representing|from|at|of)\s+(?:the\s+)?)"
+    r"(?P<org>[A-Z][\w'\u2019&-]*(?:\s+(?:[A-Z][\w'\u2019&-]*|of|and|&|the)){0,9})"
+)
+_TITLE = re.compile(
+    r"(?i:^[,.\s]*(?:i(?: am|['\u2019]m)\s+)?(?:the\s+)?"
+    r"((?:executive |deputy |assistant |chief )?(?:director|president|secretary|counsel|commissioner|officer|CEO|CFO|manager)))\b"
+)
+
+
+def intro_metadata(text: str) -> dict | None:
+    hit = find_self_intro(text)
+    if not hit:
+        return None
+    name, start = hit
+    match = SELF_INTRO_NAME.match(text, start)
+    assert match is not None
+    tail = text[match.end():match.end() + 140]
+    title = _TITLE.match(tail)
+    org = _AFFILIATION.search(tail)
+    return {"stated_name": name, "stated_title": title[1] if title else None,
+            "stated_org": org["org"] if org else None, "quote": text[start:start + 240].strip()}
 
 
 def is_personal_name(name: str) -> bool:

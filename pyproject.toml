@@ -31,6 +31,9 @@ dependencies = [
     # Segment boundary repair: pyannote segmentation-3.0 run from ONNX (MIT,
     # local). Lazy-imported inside speakers/word_speakers.py.
     "onnxruntime>=1.20,<1.31",
+    # Cloud-only Modal Serverless L4 SDK (desk nameplate OCR frame extraction).
+    # Lazy-imported inside speakers/v2/visual_ocr.py.
+    "modal>=0.73",
 ]
 
 [dependency-groups]

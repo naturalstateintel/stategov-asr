@@ -5,7 +5,8 @@ source_method) applied first. What it writes, per hearing, after the shadow
 writes in run.py:
 
 - Auto-tier names (tiers.py) go onto segments that are still 'unknown', with
-  source_method='speaker_v2' and the evidence {kind, method, score, tier,
+  source_method='speaker_v2' (or 'verified_auto' with migration 0032 and a live
+  corroboration receipt) and the evidence {kind, method, score, tier,
   identity_key, run_at, prior_confidence}. A human verdict (manual / mixed) is
   never touched. A v1 name (voice_match / evidence) is left alone too, unless
   the caller passes replace_v1 (the backfill's --replace-v1): then an auto-tier
@@ -43,6 +44,7 @@ from datetime import UTC, datetime
 from sqlalchemy import Uuid, cast, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...config import get_settings
 from ...models import (
     ExternalSpeaker,
     Hearing,
@@ -67,7 +69,7 @@ LABEL_SHARE = 0.5  # one identity must hold this share of a label's v2-named tim
 
 def writable_methods(replace_v1: bool = False) -> tuple[str, ...]:
     """The segment source_methods v2 may name over. Never a human one."""
-    return ("unknown", LIVE_METHOD) + (V1_METHODS if replace_v1 else ())
+    return ("unknown", LIVE_METHOD, "verified_auto") + (V1_METHODS if replace_v1 else ())
 
 
 def plan_writes(turn_rows: list[dict], seg_methods: dict[int, str], replace_v1: bool = False,
@@ -88,7 +90,7 @@ def label_candidates(turn_rows: list[dict], labels: dict[int, str], ms: dict[int
     by: dict[str, dict[str, list]] = defaultdict(dict)
     for r in turn_rows:
         lab = labels.get(int(r["segment_idx"]))
-        if lab is None:
+        if not lab or not lab.strip() or lab.strip().casefold() == "unidentified speaker":
             continue
         d = ms.get(int(r["segment_idx"]), 0)
         a = by[lab].setdefault(r["identity_key"], [0, [], r, 0])
@@ -120,7 +122,7 @@ async def revert_live(db: AsyncSession, hearing_id: uuid.UUID | None = None) -> 
     """Put v2 names back (one hearing, or all): to the v1 name a v2 name replaced,
     else to 'unknown'. Returns rows reverted."""
     def scoped(q):
-        q = q.where(TranscriptSegment.source_method == LIVE_METHOD)
+        q = q.where(TranscriptSegment.source_method.in_((LIVE_METHOD, "verified_auto")))
         return q if hearing_id is None else q.where(TranscriptSegment.hearing_id == hearing_id)
 
     ev = TranscriptSegment.evidence
@@ -149,10 +151,10 @@ def _prior(seg) -> dict:
 
 
 async def apply_live(db: AsyncSession, hearing_id: uuid.UUID, turn_rows: list[dict],
-                     replace_v1: bool = False) -> dict:
+                     replace_v1: bool = False, intros: dict | None = None) -> dict:
     """Write one hearing's v2 result to the segments and review queue (see module doc)."""
     replaced_before = set((await db.execute(select(TranscriptSegment.idx).where(
-        TranscriptSegment.hearing_id == hearing_id, TranscriptSegment.source_method == LIVE_METHOD,
+        TranscriptSegment.hearing_id == hearing_id, TranscriptSegment.source_method.in_((LIVE_METHOD, "verified_auto")),
         TranscriptSegment.evidence.has_key("prior")))).scalars())
     reverted = await revert_live(db, hearing_id)
     segs = (await db.execute(select(
@@ -178,18 +180,32 @@ async def apply_live(db: AsyncSession, hearing_id: uuid.UUID, turn_rows: list[di
         evidence = {"kind": LIVE_METHOD, "method": r["method"], "score": r.get("score"), "tier": r["tier"],
                     "identity_key": r["identity_key"], "run_at": r["run_at"].isoformat(),
                     "prior_confidence": seg.confidence}
-        if seg.source_method in V1_METHODS:
+        if r.get("verification") and r["method"] != "short-inherit":
+            evidence["verification"] = r["verification"]
+        if (intros or {}).get(i):
+            evidence["self_identified"] = intros[i]
+        if seg.source_method in V1_METHODS or seg.evidence:
             evidence["prior"] = _prior(seg)
         res = await db.execute(update(TranscriptSegment).where(
             TranscriptSegment.hearing_id == hearing_id, TranscriptSegment.idx == i,
             TranscriptSegment.source_method == seg.source_method, not_repair_piece(),
+            TranscriptSegment.evidence["kind"].astext.is_distinct_from(SWIPE_REJECT_KIND),
         ).values(
-            legislator_id=leg, external_speaker_id=ext, source_method=LIVE_METHOD, confidence=r.get("score"),
+            legislator_id=leg, external_speaker_id=ext, source_method="verified_auto" if "verification" in evidence else LIVE_METHOD, confidence=r.get("score"),
             evidence=evidence,
         ).execution_options(synchronize_session=False))
         written += res.rowcount or 0
         replaced += (res.rowcount or 0) if seg.source_method in V1_METHODS else 0
 
+    # Unvetted self-introductions carry provenance without minting an identity.
+    for i, info in (intros or {}).items():
+        if methods.get(i) == "unknown":
+            await db.execute(update(TranscriptSegment).where(
+                TranscriptSegment.hearing_id == hearing_id, TranscriptSegment.idx == i,
+                TranscriptSegment.source_method == "unknown", not_repair_piece(),
+                TranscriptSegment.evidence["kind"].astext.is_distinct_from(SWIPE_REJECT_KIND),
+            ).values(evidence={**(by_idx[i].evidence or {}), "self_identified": info})
+                .execution_options(synchronize_session=False))
     cands = label_candidates(turn_rows, {int(s.idx): s.diarization_label for s in segs if s.diarization_label},
                              {int(s.idx): int(s.end_ms) - int(s.start_ms) for s in segs})
     suggested = 0
@@ -243,7 +259,18 @@ async def apply_stored(db: AsyncSession, hearing_id: uuid.UUID, replace_v1: bool
     if any(int(r["segment_idx"]) not in text_of for r in rows):
         raise StoredTurnsStale("a stored turn's segment is gone")
     assign_tiers(rows, {ext_identity(n.strip()).key for n in wit + known} | set(ent), text_of, wit)
-    out = await apply_live(db, hearing_id, rows, replace_v1=replace_v1)
+    flags = (hearing.post_processing_flags or {}).get("speaker_v2", {})
+    intros = {}
+    if flags.get("run_at") == run_at.isoformat():
+        intros = {item["segment_idx"]: item for item in flags.get("self_intros", [])}
+        verification = flags.get("auto_verify", {})
+        if (flags.get("mode") == "live" and verification.get("mode") == "live"
+                and get_settings().speaker_v2_auto_verify_mode == "live"):
+            for row in rows:
+                receipt = verification["receipts"].get(str(row["segment_idx"]))
+                if receipt and receipt["key"] == row["identity_key"] and row["method"] != "short-inherit":
+                    row.update(tier=AUTO, verification=receipt)
+    out = await apply_live(db, hearing_id, rows, replace_v1=replace_v1, intros=intros)
     return {**out, "auto_turns": sum(r["tier"] == AUTO for r in rows), "stored_turns": len(rows)}
 
 
@@ -265,7 +292,7 @@ async def _main() -> None:
         await _apply_stored_main(a, session_scope)
         return
     async with session_scope() as db:
-        q = select(TranscriptSegment.hearing_id).where(TranscriptSegment.source_method == LIVE_METHOD).distinct()
+        q = select(TranscriptSegment.hearing_id).where(TranscriptSegment.source_method.in_((LIVE_METHOD, "verified_auto"))).distinct()
         hearings = a.hearing or list((await db.execute(q)).scalars())
         n = 0
         for h in hearings:

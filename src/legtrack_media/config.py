@@ -282,6 +282,11 @@ class Settings(BaseSettings):
     # the review queue or voice_profiles. 'live' (speakers/v2/live.py) also names
     # still-unknown segments at the auto tier and suggests on the review queue;
     # it needs migration 0025 and Tal's go. Default 'off' so deploying is inert.
+    speaker_v2_auto_verify_mode: str = "shadow"  # off | shadow | live
+    speaker_v2_visual_ocr_mode: str = "off"  # off | shadow | live
+    speaker_v2_visual_ocr_model: str = "google/gemini-3.8-flash"
+    speaker_v2_visual_ocr_max_frames: int = 16
+    speaker_v2_visual_ocr_modal_app: str = "stategov-asr-bench"
     speaker_v2_mode: str = "off"
     # In live mode, auto-tier v2 names also replace v1 voice_match / evidence
     # names (never manual or mixed), keeping what they replaced so

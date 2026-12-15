@@ -232,7 +232,7 @@ async def test_live_mode_hands_the_named_turns_to_the_live_writer(monkeypatch):
 
     got = []
 
-    async def fake_apply(_db, hid, rows, replace_v1=False):
+    async def fake_apply(_db, hid, rows, replace_v1=False, intros=None):
         assert replace_v1 is False  # the worker default
         got.append((hid, rows))
         return {"written": len(rows)}
@@ -629,9 +629,21 @@ async def test_apply_stored_replaces_v1_like_a_full_run_with_no_reader_call():
             await db.commit()
 
         async def seg_state(db, h):
-            # fake_embed adds fresh noise per run, so voice scores differ by a hair between runs
-            return {r.idx: (r.source_method, r.legislator_id, r.external_speaker_id,
-                            {k: v for k, v in (r.evidence or {}).items() if k not in ("run_at", "score")})
+            # fake_embed adds fresh noise per run, so voice scores differ by a hair between runs;
+            # each hearing's self_identified receipt carries its own hearing_id.
+            def norm(ev: dict) -> dict:
+                out = {}
+                for k, v in (ev or {}).items():
+                    if k in ("run_at", "score"):
+                        continue
+                    if k == "self_identified" and isinstance(v, dict):
+                        assert v.get("hearing_id") == str(h.id)
+                        out[k] = {**v, "hearing_id": "<hearing>"}
+                    else:
+                        out[k] = v
+                return out
+
+            return {r.idx: (r.source_method, r.legislator_id, r.external_speaker_id, norm(r.evidence))
                     for r in (await db.execute(select(TranscriptSegment).where(
                         TranscriptSegment.hearing_id == h.id))).scalars()}
 

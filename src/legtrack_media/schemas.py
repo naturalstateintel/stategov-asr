@@ -416,7 +416,7 @@ class SaturationResponse(BaseModel):
 
 class PublishedSpeakerOut(BaseModel):
     """Who spoke, on a public segment or turn, ONLY where the name clears the
-    publish bar (D16 as amended 2026-10-19, see speakers/published.py): a person
+    publish bar (D16 as amended 2026-10-19, see speakers/published.py): a person or independent voice and spoken evidence
     confirmed it (verified=True), or speaker ID v2 named it at the auto tier
     (verified=False, which a reader must mark as automatic and correctable).
     No confidence and no source method are served."""
@@ -425,6 +425,7 @@ class PublishedSpeakerOut(BaseModel):
     # Platform legislator UUID; null for a non-legislator (witness, agency).
     legislator_id: uuid.UUID | None = None
     verified: bool
+    verification_source: str | None = None
 
 
 class TranscriptSegmentOut(BaseModel):

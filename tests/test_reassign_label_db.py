@@ -224,7 +224,7 @@ async def test_reassign_external_publishes_a_verified_name(client):
             "words",
             "speaker",
         }
-        assert s["speaker"] == {"name": "Steve Unger", "legislator_id": None, "verified": True}
+        assert s["speaker"] == {"name": "Steve Unger", "legislator_id": None, "verified": True, "verification_source": "human"}
     assert str(ext_id) not in tx.text
 
 

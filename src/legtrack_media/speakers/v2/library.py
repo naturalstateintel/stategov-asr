@@ -34,7 +34,7 @@ MAX_TWIN_ROUNDS = 5
 
 def entries_from(per: dict[str, dict[str, np.ndarray]], exclude: str | set[str] | None = None,
                  xh: float = XH, multi: bool = False,
-                 single: set[tuple[str, str]] | frozenset = frozenset()) -> dict[str, np.ndarray]:
+                 single: set[tuple[str, str]] | frozenset = frozenset(), origins: dict | None = None) -> dict[str, np.ndarray]:
     """identity -> unit centroid, without hearing(s) `exclude`. With >= 3 hearings, any
     hearing whose centroid sits below `xh` against the mean of the rest is dropped.
     `single` holds the (identity, hearing) rows built from one anchor turn: such a row
@@ -57,11 +57,14 @@ def entries_from(per: dict[str, dict[str, np.ndarray]], exclude: str | set[str] 
             continue
         if len(items) >= 3:
             cm = np.stack(items)
-            good = [cm[j] for j in range(len(cm)) if float(cm[j] @ unit(np.delete(cm, j, 0).mean(0))) >= xh]
+            rows = [row for j, row in enumerate(rows) if float(cm[j] @ unit(np.delete(cm, j, 0).mean(0))) >= xh]
+            good = [v for _, v in rows]
             if not good:
                 continue
         else:
             good = items
+        if origins is not None and (len(rows) >= 2 or (n, rows[0][0]) not in single):
+            origins[n] = sorted(h for h, _ in rows)
         out[n] = np.stack([*good, unit(np.mean(good, 0))]) if multi else unit(np.mean(good, 0))
     return out
 
@@ -72,18 +75,19 @@ class LibraryStore:
 
     def __init__(self, db: AsyncSession):
         self.db = db
+        self.origins: dict[str, list[str]] = {}
         self.single: set[tuple[str, str]] = set()  # (identity, row key) built from one anchor turn
 
     async def load(self) -> tuple[dict[str, dict[str, np.ndarray]], dict[str, tuple[str, str | None]]]:
         rows = (await self.db.execute(select(
             VoiceLibraryV2.identity_key, VoiceLibraryV2.hearing_id, VoiceLibraryV2.ref,
             VoiceLibraryV2.centroid, VoiceLibraryV2.display_name, VoiceLibraryV2.legislator_id,
-            VoiceLibraryV2.n_turns,
+            VoiceLibraryV2.n_turns, VoiceLibraryV2.source,
         ))).all()
         per: dict[str, dict[str, np.ndarray]] = defaultdict(dict)
         names: dict[str, tuple[str, str | None]] = {}
         self.single = set()
-        for key, hid, ref, cen, disp, lid, nt in rows:
+        for key, hid, ref, cen, disp, lid, nt, source in rows:
             v = np.asarray(cen, np.float32)
             if v.ndim == 1 and v.size and np.all(np.isfinite(v)):
                 # Archive rows have no prod hearing; their ref never matches a
@@ -91,7 +95,7 @@ class LibraryStore:
                 rk = str(hid) if hid else f"ref:{ref}"
                 per[key][rk] = unit(v)
                 names[key] = (disp, str(lid) if lid else None)
-                if (nt or 0) < 2:
+                if (nt or 0) < 2 and source not in ("archive", "research", "human"):
                     self.single.add((key, rk))
         return dict(per), names
 
@@ -125,7 +129,7 @@ class LibraryStore:
                       multi: bool = False) -> tuple[dict[str, np.ndarray], dict]:
         skip = await self.twins(exclude_hearing) if exclude_hearing else set()
         per, names = await self.load()
-        return entries_from(per, skip, multi=multi, single=self.single), names
+        return entries_from(per, skip, multi=multi, single=self.single, origins=self.origins), names
 
     async def replace_hearing_anchors(self, hearing_id: uuid.UUID, rows: list[dict]) -> None:
         """This hearing's anchor centroids replace any earlier run's. Rows from

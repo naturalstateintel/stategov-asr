@@ -221,6 +221,7 @@ def test_submit_empty_keyterms_omitted(monkeypatch):
 def test_submit_funding_failure_is_actionable_without_body_leak(monkeypatch):
     import httpx
     import pytest
+
     from legtrack_media.transcription import AssemblyAIError
 
     async def bad_post(self, url, json=None, headers=None):
@@ -329,3 +330,24 @@ def test_fetch_not_found_stays_http_error(monkeypatch):
     with pytest.raises(httpx.HTTPStatusError) as error:
         asyncio.run(AssemblyAIClient('private-key').fetch('tid'))
     assert error.value.response.status_code == 404
+
+
+async def test_context_pack_terms_and_fallback(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    from legtrack_media import platform
+
+    get = AsyncMock(return_value=httpx.Response(200, json={"keyterms": [None, " ", "A", "A"] +
+                                                            [f"Term{i}" for i in range(1200)]}))
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    assert await platform.get_context_keyterms(None) == []
+    get.assert_not_awaited()
+    terms = await platform.get_context_keyterms("meeting")
+    assert get.await_args.args[0].endswith("/api/hearings/meeting/context-pack")
+    assert len(terms) == 1000 and terms[:2] == ["A", "Term0"]
+    get.return_value = httpx.Response(404)
+    assert await platform.get_context_keyterms("meeting") == []
+    get.side_effect = httpx.ReadTimeout("timeout")
+    assert await platform.get_context_keyterms("meeting") == []

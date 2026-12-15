@@ -5,7 +5,7 @@ speaker ID v2's auto tier measured 0.11% wrong by speech time on the 38-hearing
 truth set: a public segment or turn now carries a `speaker` when, and only when,
 its name clears one of two bars.
 
-- Verified: a person set it (source_method 'manual'). Labels confirmed by the
+- Verified: corroboration ('verified_auto') or a person ('manual'). Manual labels from the
   2026-06-02 `cluster_bulk` pass are the exception and stay unnamed: that pass
   put one name on whole diarization labels and was wrong (EXP-008), and a label
   it touched can still hold other voices.
@@ -53,7 +53,7 @@ class SpeakerNamer:
                  source_method: str | None, diarization_label: str | None) -> PublishedSpeakerOut | None:
         if source_method == AUTO_METHOD:
             verified = False
-        elif source_method == VERIFIED_METHOD and diarization_label not in self.bulk_labels:
+        elif source_method == "verified_auto" or (source_method == VERIFIED_METHOD and diarization_label not in self.bulk_labels):
             verified = True
         else:
             return None
@@ -65,11 +65,12 @@ class SpeakerNamer:
             return None
         if not name:
             return None
-        return PublishedSpeakerOut(name=name, legislator_id=legislator_id, verified=verified)
+        return PublishedSpeakerOut(name=name, legislator_id=legislator_id, verified=verified,
+                                   verification_source=("human" if source_method == VERIFIED_METHOD else "corroborated") if verified else None)
 
 
 async def load_namer(db: AsyncSession, hearing_id: uuid.UUID, segments: Iterable[Any]) -> SpeakerNamer:
-    eligible = [s for s in segments if s.source_method in (VERIFIED_METHOD, AUTO_METHOD)]
+    eligible = [s for s in segments if s.source_method in (VERIFIED_METHOD, "verified_auto", AUTO_METHOD)]
     if not eligible:
         return SpeakerNamer(set(), {}, {})
     bulk = set((await db.execute(

@@ -448,7 +448,7 @@ class EntityReviewQueue(Base):
 # Transcript segments
 # ---------------------------------------------------------------------------
 
-SOURCE_METHOD_VALUES = ("voice_match", "evidence", "manual", "unknown", "mixed", "speaker_v2")
+SOURCE_METHOD_VALUES = ("voice_match", "evidence", "manual", "unknown", "mixed", "speaker_v2", "verified_auto")
 
 
 class TranscriptSegment(Base):

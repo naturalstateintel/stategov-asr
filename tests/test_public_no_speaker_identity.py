@@ -72,8 +72,8 @@ PUBLIC_TURN_KEYS = {"turn_index", "start_ms", "end_ms", "text", "diarization_lab
 EXPECTED_SPEAKERS = [
     None,
     None,
-    {"name": EXTERNAL_NAME, "legislator_id": None, "verified": True},
-    {"name": AUTO_LEGISLATOR_NAME, "legislator_id": AUTO_LEGISLATOR_ID, "verified": False},
+    {"name": EXTERNAL_NAME, "legislator_id": None, "verified": True, "verification_source": "human"},
+    {"name": AUTO_LEGISLATOR_NAME, "legislator_id": AUTO_LEGISLATOR_ID, "verified": False, "verification_source": None},
     None,
 ]
 

@@ -19,6 +19,7 @@ ASSEMBLYAI_BASE = "https://api.assemblyai.com/v2"
 # The live Universal-2 API caps TOTAL prompted words at 200, with six per phrase.
 # Keep the internal word_boost name for the existing worker call boundary.
 MAX_WORD_BOOST = 200
+MAX_CONTEXT_KEYTERMS = 1000
 
 # Standard Arkansas committee-procedure phrases the ASR routinely mishears
 # ("do you recognize her" for "you're recognized, sir"). Boosting them nudges
@@ -214,7 +215,7 @@ class AssemblyAIClient:
             keyterms: list[str] = []
             seen: set[str] = set()
             words_used = 0
-            for raw in word_boost:
+            for raw in word_boost[:MAX_CONTEXT_KEYTERMS]:
                 term = " ".join(raw.split())
                 words = len(term.split())
                 if (not 1 <= words <= 6 or term.casefold() in seen

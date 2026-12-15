@@ -25,7 +25,9 @@ import numpy as np
 from .fusion import unit
 from .reader import _leg_names, leg_identity, resolve_leg
 
+INBOUND = re.compile(r"\b(?:Madam|Mr\.?|Mister)\s+Chair(?:man|woman|person)?\b", re.I)
 CUE = re.compile(
+    r"call(?:ing)? (?:this |the )?meeting to order|come to order|motion (?:to adjourn|is adopted|has been made)|"
     r"without objection|all (?:those )?in favor|motion (?:passes|carries|fails)|meeting is adjourned"
     r"|(?:stand|we are|we're) adjourned|next (?:item )?on (?:our|the) agenda|you(?:'re| are) recognized"
     r"|the chair (?:recognizes|sees)|any (?:other|further) questions|seeing none|chair sees a quorum", re.I)
@@ -47,9 +49,9 @@ class ChairParams:
 def _roster(roster: list[dict]) -> tuple[list[dict], set[str], str | None]:
     """(committee rows, chair/co-chair keys, sole chair key) from the hearing roster."""
     rows = [r for r in roster if r.get("committee")]
-    if len(rows) < MIN_ROSTER:
+    chairs = {leg_identity(r).key for r in rows if r.get("role") in ("chair", "co_chair", "co-chair")}
+    if len(rows) < MIN_ROSTER and len(chairs) < 2:
         return [], set(), None
-    chairs = {leg_identity(r).key for r in rows if r.get("role") in ("chair", "co_chair")}
     sole = [leg_identity(r).key for r in rows if r.get("role") == "chair"]
     return rows, chairs, (sole[0] if len(sole) == 1 and len(chairs) == 1 else None)
 
@@ -69,13 +71,20 @@ def chair_step(
     ent: dict[str, np.ndarray],
     roster: list[dict],
     p: ChairParams | None = None,
+    *,
+    room_present: set[str] | None = None,
 ) -> tuple[dict[int, str], dict]:
     """({turn: identity key} for the presiding turns, or {}; debug info).
 
     tv: turn -> voice (turns >= 1.5 s only); texts: every turn's text, in order (for
-    mentions); cue_texts: turn -> text for the turns that may be procedural."""
+    mentions); cue_texts: turn -> text for the turns that may be procedural;
+    room_present: optional set of legislator identity keys visually confirmed on
+    dais nameplates (narrows co-chair candidates when present)."""
     p = p or ChairParams()
-    cue = [i for i in tv if CUE.search(cue_texts.get(i) or "")]
+    indices = sorted(cue_texts)
+    adjacent = {indices[j] for pos, i in enumerate(indices) if INBOUND.search(cue_texts[i] or "")
+                for j in (pos - 1, pos + 1) if 0 <= j < len(indices)}
+    cue = [i for i in tv if i in adjacent or CUE.search(cue_texts.get(i) or "")]
     dbg: dict = {"cue": len(cue)}
     if len(cue) < p.min_keep:
         return {}, dbg
@@ -90,6 +99,8 @@ def chair_step(
         return {}, {**dbg, "refused": "split"}
 
     votes: dict[str, str] = {}
+    ns: list[str] = []
+    sc = np.array([], dtype=np.float32)
     if len(ent) >= 2:
         ns = sorted(ent)
         sc = np.array([float(np.max(np.atleast_2d(ent[n]) @ c)) for n in ns])
@@ -99,6 +110,25 @@ def chair_step(
     if (n := _majority(Counter(named[i] for i in keep if i in named))) is not None:
         votes["anchor"] = n
     rows, chairs, sole = _roster(roster)
+    active_chairs = chairs
+    if room_present and chairs:
+        present_chairs = chairs & room_present
+        if present_chairs:
+            active_chairs = present_chairs
+            dbg["visual_chairs"] = sorted(present_chairs)
+            if len(present_chairs) == 1:
+                sole_visual = next(iter(present_chairs))
+                votes["visual"] = sole_visual
+    candidates = active_chairs.intersection(ent)
+    if p.role and len(candidates) >= 2 and ns:
+        scores = dict(zip(ns, sc, strict=True))
+        first, second = sorted(candidates, key=scores.get, reverse=True)[:2]
+        if (scores[first] >= max(0.60, p.chair_t) and scores[first] - scores[second] >= 0.15
+                and scores[first] >= max(sc)):
+            votes["voice"] = first
+        elif votes.get("voice") in candidates:
+            # Global margin alone cannot break a close co-chair tie.
+            del votes["voice"]
     legs = [r for r in roster if r.get("id") and r.get("full_name")]
     mc: Counter = Counter()
     for t in texts:
@@ -112,9 +142,9 @@ def chair_step(
         votes["mention"] = n
     if p.role and sole:
         votes["role"] = sole
-    elif p.role and chairs and votes:
+    elif p.role and active_chairs and votes:
         for n in set(votes.values()):
-            if n in chairs:
+            if n in active_chairs:
                 votes["role"] = n
     dbg["votes"] = dict(votes)
     names = Counter(votes.values())

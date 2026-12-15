@@ -103,10 +103,10 @@ def test_transcript_segment_out_field_set_is_locked() -> None:
 
 def test_published_speaker_out_field_set_is_locked() -> None:
     # D16b (2026-10-19): the only identity a public segment or turn may carry.
-    # No confidence, no source method: verified is the whole provenance claim.
+    # Only the verification category is public. Keep raw methods and scores private.
     from legtrack_media.schemas import PublishedSpeakerOut
 
-    assert set(PublishedSpeakerOut.model_fields) == {"name", "legislator_id", "verified"}
+    assert set(PublishedSpeakerOut.model_fields) == {"name", "legislator_id", "verified", "verification_source"}
 
 
 def test_transcript_turn_out_field_set_is_locked() -> None:
@@ -285,9 +285,9 @@ def test_speaker_namer_publishes_only_verified_and_auto_tier_names() -> None:
     leg, ext = uuid.uuid4(), uuid.uuid4()
     name = SpeakerNamer({"BULK"}, {leg: "Jamie Scott"}, {ext: "Steve Unger"})
     assert name(leg, None, "speaker_v2", "A").model_dump() == {
-        "name": "Jamie Scott", "legislator_id": leg, "verified": False}
+        "name": "Jamie Scott", "legislator_id": leg, "verified": False, "verification_source": None}
     assert name(None, ext, "manual", "B").model_dump() == {
-        "name": "Steve Unger", "legislator_id": None, "verified": True}
+        "name": "Steve Unger", "legislator_id": None, "verified": True, "verification_source": "human"}
     # A cluster_bulk label, a v1 voice match or evidence name, and a name the
     # platform could not resolve all stay unnamed.
     assert name(leg, None, "manual", "BULK") is None

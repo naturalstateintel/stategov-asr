@@ -99,7 +99,7 @@ def test_first_name_the_cue_never_says_does_not_settle_an_ambiguous_surname():
     ok, bad = verify([claim(4, "John Smith", 3, "Representative Smith, thank you for that")],
                      TURNS, LEGS, WIT, [])
     assert ok == {} and bad == {"ambiguous_surname": 1}
-    turns = TURNS + [seg(6, "Representative John Smith, you are recognized."), seg(7, "Thank you.")]
+    turns = [*TURNS, seg(6, "Representative John Smith, you are recognized."), seg(7, "Thank you.")]
     ok, bad = verify([claim(7, "John Smith", 6, "Representative John Smith, you are recognized")],
                      turns, LEGS, WIT, [])
     assert bad == {} and ok[7]["identity"].display_name == "John Smith"
@@ -179,15 +179,15 @@ def test_recognition_needs_the_next_turn_to_follow_closely():
     assert 1 not in rows
 
 
-def test_llm_fills_agrees_and_a_disagreement_blanks_the_turn():
+def test_llm_agrees_with_this_is_and_a_disagreement_blanks_the_turn():
     rows, ids = regex_signals(TURNS, LEGS, WIT, [])
     ok, _ = verify([
         claim(1, "Jane Tucker", 0, "Senator Tucker, you're recognized"),               # agrees
         claim(2, "Jane Tucker", 0, "Senator Tucker, you're recognized"),               # disagrees with intro
-        claim(5, "Robert Jones", 5, "this is Robert Jones, I live in Little Rock", "other"),  # fills + intro
+        claim(5, "Robert Jones", 5, "this is Robert Jones, I live in Little Rock", "other"),  # agrees with explicit intro
     ], TURNS, LEGS, WIT, [])
     st = merge_llm(rows, ids, ok)
-    assert st["llm_agreed"] == 1 and st["llm_disagreed"] == 1 and st["llm_filled"] == 1
+    assert st["llm_agreed"] == 2 and st["llm_disagreed"] == 1 and st["llm_filled"] == 0
     assert rows[2] == {"text": "", "intro": ""}
     assert rows[5]["intro"] == rows[5]["text"] == "ext:robert jones"
     assert not rows[1]["intro"]  # cue in another turn: not a self-introduction
