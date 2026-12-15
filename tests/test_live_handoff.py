@@ -73,6 +73,7 @@ async def test_a_rejected_gate_sends_the_hearing_to_batch(monkeypatch, calls):
 
 
 async def test_a_failed_run_sends_the_hearing_to_batch(monkeypatch, calls):
+    monkeypatch.setattr(lh, "RETRY_DELAY_S", 0.0)
     monkeypatch.setattr(lh, "remote_live_transcribe", _remote(RuntimeError("local command failed (1): curl: (22)")))
 
     assert await lh.one("local", _hearing(), "https://feed.invalid", dry_run=False) == "failed"
@@ -86,3 +87,22 @@ async def test_a_dry_run_writes_nothing(monkeypatch, calls, capsys):
     assert await lh.one("local", _hearing(), "https://feed.invalid", dry_run=True) == "dry_run"
     assert calls == {"mark": [], "persist": []}
     assert '"passed": false' in capsys.readouterr().out
+
+
+async def test_a_transient_error_retries_once_and_succeeds(monkeypatch, calls):
+    h = _hearing()
+    attempts = {"n": 0}
+
+    async def flaky(host, hearing, feed):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise RuntimeError("curl: (92) HTTP/2 stream 1 was not closed cleanly")
+        return _result(True)
+
+    monkeypatch.setattr(lh, "RETRY_DELAY_S", 0.0)
+    monkeypatch.setattr(lh, "remote_live_transcribe", flaky)
+
+    assert await lh.one("modal", h, "https://feed.invalid", dry_run=False) == "transcribed"
+    assert attempts["n"] == 2
+    assert calls["mark"] == []
+    assert len(calls["persist"]) == 1

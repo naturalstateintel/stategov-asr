@@ -60,11 +60,13 @@ class HearingReadyPayload(BaseModel):
     # caller imports its own transcript through /internal/transcripts/import, so
     # the row starts 'pending' and the worker never submits it to AssemblyAI.
     transcript_source: Literal["assemblyai", "external"] = "assemblyai"
+    # VPS video-first fast path: MP4 landed on Bunny while MP3 is still extracting.
+    audio_pending: bool = False
 
     @model_validator(mode="after")
     def _audio_for_assemblyai(self) -> HearingReadyPayload:
-        if self.transcript_source == "assemblyai" and not self.audio_url:
-            raise ValueError("audio_url is required unless transcript_source is 'external'")
+        if self.transcript_source == "assemblyai" and not self.audio_url and not self.audio_pending:
+            raise ValueError("audio_url is required unless transcript_source is 'external' or audio_pending is true")
         return self
 
 

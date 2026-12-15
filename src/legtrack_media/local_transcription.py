@@ -192,6 +192,9 @@ async def persist(hearing_id: uuid.UUID, result: dict, retranscribe: bool = Fals
                 await db.execute(text(sql), {"h": hearing.id})
             hearing.post_processing_flags = {k: v for k, v in (hearing.post_processing_flags or {}).items()
                                              if k not in RERUN_FLAGS}
+        elif hearing.ingest_status == "failed":
+            # A batch fallback failed while local/Modal ASR finished cleanly; recover it.
+            log.info("  %s recovering from failed batch fallback with %s transcript", hearing_id, provider)
         elif hearing.ingest_status != "downloaded" or hearing.assemblyai_transcript_id is not None:
             log.info("  %s moved on (status=%s); dropping the local result", hearing_id, hearing.ingest_status)
             return "superseded_by_worker"
@@ -201,8 +204,14 @@ async def persist(hearing_id: uuid.UUID, result: dict, retranscribe: bool = Fals
             [{"hearing_id": hearing.id, **seg} for seg in segments],
         )
         # These segments replace any provisional live-capture ones (live_provisional.py).
-        hearing.post_processing_flags = without_marker(hearing.post_processing_flags)
+        cleaned_flags = without_marker(hearing.post_processing_flags)
+        if hearing.ingest_status == "failed" and isinstance(cleaned_flags, dict):
+            cleaned_flags = {k: v for k, v in cleaned_flags.items() if k != "assemblyai_job"}
+        hearing.post_processing_flags = cleaned_flags
         values: dict = {"ingest_status": "transcribing", "post_processing_flags": hearing.post_processing_flags}
+        if hearing.ingest_status == "failed":
+            values["assemblyai_transcript_id"] = None
+            values["ingest_error"] = None
         if result.get("duration"):
             values["duration_ms"] = int(result["duration"] * 1000)
         await db.execute(update(Hearing).where(Hearing.id == hearing.id).values(**values))

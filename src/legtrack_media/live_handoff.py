@@ -38,6 +38,7 @@ log = logging.getLogger("media.live_handoff")
 
 LIVE_PENDING = {"live": {"status": "pending"}}
 STATS = ("duration_s", "live_s", "gap_s", "probes", "probe_agreement")
+RETRY_DELAY_S = 5.0
 
 
 def live_queue():
@@ -90,7 +91,13 @@ async def one(host: str, hearing: Hearing, feed: str, dry_run: bool) -> str:
     try:
         if not hearing.audio_url or not hearing.sliq_content_id:
             raise ValueError("no audio_url or sliq_content_id")
-        result = await remote_live_transcribe(host, hearing, feed)
+        try:
+            result = await remote_live_transcribe(host, hearing, feed)
+        except Exception as first_exc:
+            log.warning("  live record attempt 1 failed for %s (%s); retrying once", hearing.id, first_exc)
+            if RETRY_DELAY_S > 0:
+                await asyncio.sleep(RETRY_DELAY_S)
+            result = await remote_live_transcribe(host, hearing, feed)
     except Exception as exc:  # the hearing goes to batch; it must not wait out the window on a broken run
         log.exception("  live record failed for %s", hearing.id)
         if not dry_run:

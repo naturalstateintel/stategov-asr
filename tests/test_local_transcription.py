@@ -88,3 +88,70 @@ async def test_retranscribe_backup_saves_every_segment_keyed_table_and_the_flags
 async def test_restore_refuses_a_backup_of_another_hearing():
     backup = {"hearing_id": str(uuid.uuid4()), "transcript_segments": []}
     assert await lt.restore(uuid.uuid4(), backup) == "refused: backup is for another hearing"
+
+
+async def test_persist_recovers_failed_batch_fallback(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    hid = uuid.uuid4()
+    hearing = SimpleNamespace(
+        id=hid,
+        ingest_status="failed",
+        assemblyai_transcript_id="dead-aai-job",
+        ingest_error="Audio too long",
+        post_processing_flags={
+            "live": {"status": "pending"},
+            "live_provisional": {"clock": "live_capture"},
+            "assemblyai_job": {"webhook_status": "error"},
+        },
+    )
+    updates = []
+
+    class _FakeDb:
+        async def execute(self, stmt, params=None):
+            sql = str(stmt)
+            if sql.startswith("SELECT"):
+                return SimpleNamespace(scalar_one=lambda: hearing)
+            if sql.startswith("UPDATE"):
+                updates.append(stmt.compile().params)
+            return SimpleNamespace()
+
+    @asynccontextmanager
+    async def _fake_scope():
+        yield _FakeDb()
+
+    async def _fake_passes(h, db):
+        return dict(h.post_processing_flags or {})
+
+    async def _fake_stage(*args, **kwargs):
+        return True
+
+    monkeypatch.setattr(lt, "session_scope", _fake_scope)
+    monkeypatch.setattr(lt, "run_post_transcription_passes", _fake_passes)
+    monkeypatch.setattr(lt.stages, "record", _fake_stage)
+
+    result = {
+        "duration": 60.0,
+        "utterances": [{"speaker": "A", "start": 0, "end": 1000, "text": "Call to order."}],
+        "meta": {"asr": "whisper", "turns": "pyannote", "host": "modal", "speakers": 1},
+    }
+    outcome = await lt.persist(hid, result, provider="live", flags_extra={"live": {"status": "used"}})
+    assert outcome == "transcribed"
+    first_update = updates[0]
+    assert first_update["ingest_status"] == "transcribing"
+    assert first_update["assemblyai_transcript_id"] is None
+    assert first_update["ingest_error"] is None
+    assert "assemblyai_job" not in first_update["post_processing_flags"]
+    assert "live_provisional" not in first_update["post_processing_flags"]
+
+
+def test_hearing_ready_payload_allows_video_first_audio_pending():
+    from legtrack_media.api.internal import HearingReadyPayload
+
+    # Default assemblyai without audio_url still fails closed.
+    with pytest.raises(ValueError, match="audio_url is required"):
+        HearingReadyPayload(arkleg_hearing_id="h1", video_url="https://cdn.example/v.mp4")
+
+    # Explicit video-first fast path passes validation.
+    p = HearingReadyPayload(arkleg_hearing_id="h1", video_url="https://cdn.example/v.mp4", audio_pending=True)
+    assert p.audio_url is None and p.audio_pending is True
