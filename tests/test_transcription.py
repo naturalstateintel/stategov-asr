@@ -166,9 +166,11 @@ def test_submit_includes_speakers_expected_when_explicitly_given(monkeypatch):
     assert payload["speakers_expected"] == 3
 
 
-def test_submit_pins_existing_successful_model(monkeypatch):
+def test_submit_defaults_to_universal_3_pro_and_allows_universal_2_rollback(monkeypatch):
     payload = _submit_payload(monkeypatch)
-    assert payload['speech_models'] == ['universal-2']
+    assert payload['speech_models'] == ['universal-3-pro']
+    rollback = _submit_payload(monkeypatch, speech_model='universal-2')
+    assert rollback['speech_models'] == ['universal-2']
 
 
 def test_submit_failure_does_not_expose_provider_body(monkeypatch):
@@ -203,18 +205,19 @@ def test_submit_missing_id_never_copies_raw_body(monkeypatch):
 
 
 def test_submit_uses_current_bounded_keyterms_contract(monkeypatch):
-    terms = ['   Clarke   Tucker  ', '', 'one two three four five six seven', 'Clarke Tucker']
-    terms += [f'Example term {n}' for n in range(250)]
+    too_long = 'A' * 51
+    terms = ['   Clarke   Tucker  ', '', 'one two three four five six seven', too_long, 'Clarke Tucker']
+    terms += [f'Example term {n}' for n in range(1100)]
     payload = _submit_payload(monkeypatch, word_boost=terms)
     assert 'word_boost' not in payload and 'boost_param' not in payload
-    assert sum(len(term.split()) for term in payload['keyterms_prompt']) <= 200
-    assert len(payload['keyterms_prompt']) > 1
+    assert len(payload['keyterms_prompt']) == 1000
     assert payload['keyterms_prompt'][0] == 'Clarke Tucker'
-    assert all(1 <= len(term.split()) <= 6 for term in payload['keyterms_prompt'])
+    assert too_long not in payload['keyterms_prompt']
+    assert all(1 <= len(term.split()) <= 6 and len(term) <= 50 for term in payload['keyterms_prompt'])
 
 
 def test_submit_empty_keyterms_omitted(monkeypatch):
-    payload = _submit_payload(monkeypatch, word_boost=['', 'one two three four five six seven'])
+    payload = _submit_payload(monkeypatch, word_boost=['', 'one two three four five six seven', 'X' * 55])
     assert 'keyterms_prompt' not in payload
 
 
@@ -234,12 +237,19 @@ def test_submit_funding_failure_is_actionable_without_body_leak(monkeypatch):
     assert str(error.value) == 'submit HTTP 400; reason=account_balance_negative'
 
 
-def test_submit_enforces_total_word_budget_not_phrase_count(monkeypatch):
+def test_submit_universal_2_enforces_200_word_budget(monkeypatch):
     terms = [f'Firstname Lastname{n}' for n in range(200)]
-    payload = _submit_payload(monkeypatch, word_boost=terms)
+    payload = _submit_payload(monkeypatch, word_boost=terms, speech_model='universal-2')
     assert len(payload['keyterms_prompt']) == 100
     assert sum(len(term.split()) for term in payload['keyterms_prompt']) == 200
     assert all(term in terms for term in payload['keyterms_prompt'])
+
+
+def test_submit_universal_3_pro_accepts_more_than_200_words(monkeypatch):
+    terms = [f'Firstname Lastname{n}' for n in range(300)]
+    payload = _submit_payload(monkeypatch, word_boost=terms, speech_model='universal-3-pro')
+    assert len(payload['keyterms_prompt']) == 300
+    assert sum(len(term.split()) for term in payload['keyterms_prompt']) == 600
 
 
 # --- account-level refusals are transient, never per-hearing failures --------

@@ -107,11 +107,17 @@ class Settings(BaseSettings):
     # internal service token: AssemblyAI holds it.
     assemblyai_webhook_url: str = ""
     assemblyai_webhook_secret: str = ""
-    # Feed AssemblyAI a custom vocabulary (legislator names + AR committee-
-    # procedure phrases) at submit time so it gets those exact tokens right at
-    # the source instead of us post-editing the cited transcript. Forward-only
-    # (affects new transcriptions). Kill switch: ASSEMBLYAI_WORD_BOOST=false.
+    # Feed AssemblyAI a custom vocabulary (Stage 0 context pack / legislator
+    # names + AR committee-procedure phrases) at submit time so it gets those
+    # exact tokens right at the source instead of post-editing the cited
+    # transcript. Forward-only (affects new transcriptions). Kill switch:
+    # ASSEMBLYAI_WORD_BOOST=false.
     assemblyai_word_boost: bool = True
+    # Batch ASR speech model (2026-12-15 cloud benchmark: Universal-3 Pro beat
+    # Universal-2 on proper-noun recall 98.9% vs 98.0%, cut turn merges by
+    # 12.5pp, and unlocks up to 1,000 keyterms). Instant rollback:
+    # ASSEMBLYAI_SPEECH_MODEL=universal-2.
+    assemblyai_speech_model: str = "universal-3-pro"
     # Transcription queue hardening (audit 2026-10-18). Up to this many
     # AssemblyAI jobs run at once, so one slow job no longer serializes the
     # queue. 1 restores the old one-job-at-a-time behavior.

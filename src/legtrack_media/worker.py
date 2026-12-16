@@ -55,6 +55,9 @@ from .speakers.profiles import attribution_evidence, best_match, centroid, top_m
 from .speakers.segment_repair import is_repair_piece, not_repair_piece
 from .speakers.turns import rebuild_turns_for_hearing
 from .transcription import (
+    DEFAULT_SPEECH_MODEL,
+    MAX_CONTEXT_KEYTERMS,
+    MAX_WORD_BOOST,
     AssemblyAIBlockedError,
     AssemblyAIClient,
     AssemblyAIError,
@@ -970,10 +973,13 @@ async def transcribe_one_hearing(hearing: Hearing) -> str:
         return "blocked"
 
     if hearing.assemblyai_transcript_id is None:
-        # Custom vocabulary (this committee's members, else the full roster, plus
-        # AR procedure phrases) so the ASR gets those exact tokens right at the
-        # source. Best-effort: any roster fetch failure degrades to no boost and
-        # never blocks submission.
+        speech_model = (
+            getattr(settings, "assemblyai_speech_model", None) or DEFAULT_SPEECH_MODEL
+        ).strip() or DEFAULT_SPEECH_MODEL
+        # Custom vocabulary (Stage 0 context pack, else committee members /
+        # full roster + AR procedure phrases) so the ASR gets those exact
+        # tokens right at the source. Best-effort: any roster fetch failure
+        # degrades to no boost and never blocks submission.
         word_boost: list[str] = []
         if settings.assemblyai_word_boost:
             try:
@@ -985,14 +991,18 @@ async def transcribe_one_hearing(hearing: Hearing) -> str:
                 if not terms and not names and hearing.jurisdiction != LOCAL_JURISDICTION:
                     roster = await get_legislators(getattr(hearing, "jurisdiction", None))
                     names = [n for r in roster if (n := r.get("full_name"))]
-                word_boost = terms or build_word_boost(names)
-                log.info("  word_boost: %d terms", len(word_boost))
+                fallback_limit = MAX_WORD_BOOST if speech_model == "universal-2" else MAX_CONTEXT_KEYTERMS
+                word_boost = terms or build_word_boost(names, limit=fallback_limit)
+                log.info("  word_boost: %d terms (model=%s)", len(word_boost), speech_model)
             except Exception:
                 log.exception("  word_boost assembly failed; submitting without it")
                 word_boost = []
+        submit_kwargs = _webhook_kwargs(settings)
+        if speech_model != DEFAULT_SPEECH_MODEL:
+            submit_kwargs["speech_model"] = speech_model
         try:
             tid = await client.submit(
-                hearing.audio_url, word_boost=word_boost or None, **_webhook_kwargs(settings)
+                hearing.audio_url, word_boost=word_boost or None, **submit_kwargs
             )
         except AssemblyAIBlockedError as exc:
             # Account-level refusal (billing/auth/quota): the hearing is fine.
@@ -1012,6 +1022,7 @@ async def transcribe_one_hearing(hearing: Hearing) -> str:
             return "submit_failed"
         job = dict((hearing.post_processing_flags or {}).get(JOB_FLAG) or {})
         job["submitted_at"] = _utcnow().isoformat()
+        job["speech_model"] = speech_model
         async with session_scope() as db:
             await db.execute(
                 update(Hearing)
@@ -1021,7 +1032,7 @@ async def transcribe_one_hearing(hearing: Hearing) -> str:
                     post_processing_flags=_with_job(hearing, job),
                 )
             )
-        log.info("  submitted, will poll next cycle")
+        log.info("  submitted (%s), will poll next cycle", speech_model)
         return "submitted"
 
     # Poll existing transcript. Every non-terminal outcome (still queued, poll
@@ -1115,6 +1126,10 @@ async def transcribe_one_hearing(hearing: Hearing) -> str:
                 [{"hearing_id": hearing.id, **seg} for seg in segments],
             )
         # These segments replace any provisional live-capture ones (live_provisional.py).
+        model_used = data.get("speech_model_used") or job.get("speech_model")
+        if model_used:
+            job["speech_model_used"] = model_used
+            hearing.post_processing_flags = _with_job(hearing, job)
         hearing.post_processing_flags = without_marker(hearing.post_processing_flags)
         values: dict = {"ingest_status": "transcribing", "post_processing_flags": hearing.post_processing_flags}
         if duration_ms is not None:

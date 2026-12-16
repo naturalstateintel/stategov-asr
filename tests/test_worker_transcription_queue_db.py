@@ -60,7 +60,7 @@ class FakeAAI:
         if not api_key:
             raise AssemblyAIBlockedError("ASSEMBLYAI_API_KEY not set", cause=AUTH_BLOCKED)
 
-    async def submit(self, audio_url, *, speakers_expected=None, word_boost=None):
+    async def submit(self, audio_url, *, speakers_expected=None, word_boost=None, speech_model=None):
         if FakeAAI.submit_error is not None:
             raise FakeAAI.submit_error
         tid = f"job-{len(FakeAAI.submitted) + 1}"

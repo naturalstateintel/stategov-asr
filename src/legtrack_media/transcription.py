@@ -16,10 +16,15 @@ logger = logging.getLogger(__name__)
 
 ASSEMBLYAI_BASE = "https://api.assemblyai.com/v2"
 
-# The live Universal-2 API caps TOTAL prompted words at 200, with six per phrase.
-# Keep the internal word_boost name for the existing worker call boundary.
+# Default batch ASR speech model (2026-12-15 cloud benchmark: Universal-3 Pro
+# unlocks 1,000 keyterms, 98.9% proper-noun recall, and -12.5pp turn merges).
+# Universal-2 caps TOTAL prompted words at 200; both models cap each phrase at
+# six words and 50 characters. Keep MAX_WORD_BOOST for the Universal-2 rollback
+# budget and existing worker call boundaries.
+DEFAULT_SPEECH_MODEL = "universal-3-pro"
 MAX_WORD_BOOST = 200
 MAX_CONTEXT_KEYTERMS = 1000
+MAX_KEYTERM_CHARS = 50
 
 # Standard Arkansas committee-procedure phrases the ASR routinely mishears
 # ("do you recognize her" for "you're recognized, sir"). Boosting them nudges
@@ -174,14 +179,16 @@ class AssemblyAIClient:
         word_boost: list[str] | None = None,
         webhook_url: str | None = None,
         webhook_secret: str | None = None,
+        speech_model: str = DEFAULT_SPEECH_MODEL,
     ) -> str:
         """Submit a URL transcription job; return AssemblyAI transcript_id.
 
         ``word_boost`` is the internal custom-vocabulary input. It is sent as
         the current ``keyterms_prompt`` field, never legacy word_boost or
-        boost_param. Universal-2 is pinned to match existing successful jobs;
-        terms are bounded to 200 total words with at most six per phrase. Empty terms omit
-        prompting rather than introducing generic or fabricated vocabulary.
+        boost_param. ``speech_model`` defaults to Universal-3 Pro (up to 1,000
+        keyterms, 1-6 words and <=50 chars per phrase); passing ``universal-2``
+        enforces Universal-2's 200 total-word budget. Empty terms omit prompting
+        rather than introducing generic or fabricated vocabulary.
 
         ``speakers_expected`` defaults to None and is OMITTED from the request.
         AssemblyAI treats it as an instruction, not a hint: it returns exactly
@@ -193,11 +200,12 @@ class AssemblyAIClient:
         95.6-99.7% cluster purity. Pass an int only for audio where the count is
         genuinely known.
         """
+        model = (speech_model or DEFAULT_SPEECH_MODEL).strip() or DEFAULT_SPEECH_MODEL
         payload: dict[str, Any] = {
             "audio_url": audio_url,
-            # Preserve the model used by existing successful StateGov jobs;
-            # provider defaults change and must not silently upgrade our tier.
-            "speech_models": ["universal-2"],
+            # Pin the requested speech model explicitly so provider defaults
+            # never silently change our tier or keyterm limits.
+            "speech_models": [model],
             "speaker_labels": True,
             "language_code": "en_us",
             "punctuate": True,
@@ -215,11 +223,18 @@ class AssemblyAIClient:
             keyterms: list[str] = []
             seen: set[str] = set()
             words_used = 0
-            for raw in word_boost[:MAX_CONTEXT_KEYTERMS]:
+            word_budget = MAX_WORD_BOOST if model == "universal-2" else None
+            for raw in word_boost:
+                if len(keyterms) >= MAX_CONTEXT_KEYTERMS:
+                    break
                 term = " ".join(raw.split())
                 words = len(term.split())
-                if (not 1 <= words <= 6 or term.casefold() in seen
-                        or words_used + words > MAX_WORD_BOOST):
+                if (
+                    not 1 <= words <= 6
+                    or len(term) > MAX_KEYTERM_CHARS
+                    or term.casefold() in seen
+                    or (word_budget is not None and words_used + words > word_budget)
+                ):
                     continue
                 keyterms.append(term)
                 seen.add(term.casefold())
@@ -256,7 +271,12 @@ class AssemblyAIClient:
             tid = r.json().get("id")
             if not tid:
                 raise AssemblyAIError("submit returned no transcript id")
-            logger.info("AssemblyAI submitted: %s (boost=%d)", tid, len(word_boost or []))
+            logger.info(
+                "AssemblyAI submitted: %s (model=%s, keyterms=%d)",
+                tid,
+                model,
+                len(payload.get("keyterms_prompt") or []),
+            )
             return tid
 
     async def fetch(self, transcript_id: str) -> dict[str, Any]:
