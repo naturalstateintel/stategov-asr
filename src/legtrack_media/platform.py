@@ -351,7 +351,7 @@ async def resolve_scheduled_meeting_by_slug(slug: str) -> UUID | None:
 
 async def get_context_keyterms(meeting_id: object) -> list[str]:
     """Ordered ASR hints. An absent or unusable pack falls back to the roster."""
-    from .transcription import MAX_CONTEXT_KEYTERMS
+    from .transcription import MAX_CONTEXT_KEYTERMS, normalize_keyterms
 
     if not meeting_id:
         return []
@@ -367,5 +367,87 @@ async def get_context_keyterms(meeting_id: object) -> list[str]:
     terms = pack.get("keyterms") if isinstance(pack, dict) else None
     if not isinstance(terms, list):
         return []
-    return list(dict.fromkeys(t.strip() for t in terms
-                              if isinstance(t, str) and 1 <= len(t.split()) <= 6))[:MAX_CONTEXT_KEYTERMS]
+    return normalize_keyterms(terms, limit=MAX_CONTEXT_KEYTERMS)
+
+
+async def upsert_hearing_people(
+    hearing: object,
+    intros: dict[int, dict],
+    *,
+    source: str = "speaker_v2_live",
+) -> dict:
+    """Push self-identified hearing witnesses to platform-api People DB (best-effort).
+
+    Public scope only. Uses the exact HearingUpsertIn payload contract validated
+    against platform-api. Skips cleanly when PLATFORM_SERVICE_TOKEN is unset or
+    no witnesses were extracted; never raises on HTTP errors.
+    """
+    from .ai_content.recap_notify import is_safe_endpoint
+
+    if not intros:
+        return {"status": "skipped", "reason": "no_intros", "witnesses": 0}
+    settings = get_settings()
+    token = (settings.platform_service_token or "").strip()
+    if not token:
+        return {"status": "skipped", "reason": "no_token", "witnesses": 0}
+    url = f"{settings.platform_api_base.rstrip('/')}/api/internal/people/upsert-from-hearing"
+    if not is_safe_endpoint(url):
+        return {"status": "skipped", "reason": "unsafe_endpoint", "witnesses": 0}
+
+    seen: set[tuple[str, str, str]] = set()
+    witnesses: list[dict] = []
+    for seg_idx in sorted(intros):
+        rec = intros[seg_idx]
+        stated_name = (rec.get("stated_name") or "").strip()
+        if not stated_name:
+            continue
+        stated_org = (rec.get("stated_org") or "").strip() or None
+        stated_title = (rec.get("stated_title") or "").strip() or None
+        key = (stated_name.casefold(), (stated_org or "").casefold(), (stated_title or "").casefold())
+        if key in seen:
+            continue
+        seen.add(key)
+        witnesses.append({
+            "stated_name": stated_name,
+            "stated_org": stated_org,
+            "stated_title": stated_title,
+            "first_seg_idx": int(rec.get("segment_idx", seg_idx)),
+            "start_ms": rec.get("start_ms"),
+            "attribution_status": "self_identified",
+            "receipts": [{
+                "kind": "self_intro",
+                "segment_idx": int(rec.get("segment_idx", seg_idx)),
+                "start_ms": rec.get("start_ms"),
+                "quote": rec.get("quote") or "",
+            }],
+        })
+    if not witnesses:
+        return {"status": "skipped", "reason": "no_witnesses", "witnesses": 0}
+
+    meeting_id = getattr(hearing, "platform_scheduled_meeting_id", None)
+    jurisdiction = (getattr(hearing, "jurisdiction", None) or "AR").strip() or "AR"
+    payload = {
+        "hearing_id": str(hearing.id),
+        "scheduled_meeting_id": str(meeting_id) if meeting_id else None,
+        "jurisdiction": jurisdiction,
+        "source": source,
+        "witnesses": witnesses,
+    }
+    try:
+        async with httpx.AsyncClient(
+            headers={"x-stategov-service-token": token}, timeout=15.0
+        ) as client:
+            resp = await client.post(url, json=payload)
+            if resp.status_code != 200:
+                logger.warning("people_db upsert HTTP %d for hearing %s", resp.status_code, payload["hearing_id"])
+                return {"status": "error", "http_status": resp.status_code, "witnesses": len(witnesses)}
+            body = resp.json() if resp.content else {}
+            return {
+                "status": "ok",
+                "witnesses": len(witnesses),
+                "people_created": body.get("people_created"),
+                "appearances_created": body.get("appearances_created"),
+            }
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("people_db upsert failed for hearing %s: %s", payload["hearing_id"], exc)
+        return {"status": "error", "error": type(exc).__name__, "witnesses": len(witnesses)}

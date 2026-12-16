@@ -128,3 +128,39 @@ def test_inbound_titles_and_scoped_cochair_margin():
     lib["other"] = score(.32)
     lib[GILMORE] = score(.58)
     assert not identify()
+
+
+def test_call_named_subcommittee_to_order_and_pure_chair_short_inherit():
+    from types import SimpleNamespace
+
+    from legtrack_media.speakers.v2.short import inherit_short
+    from legtrack_media.speakers.v2.tiers import AUTO
+
+    cue = {
+        0: "Members, we'll call this Medical Marijuana Subcommittee of the Arkansas Legislative Council to order.",
+        19: "Any other questions from members? Seeing none, I do have one.",
+        22: "Great. Seeing none, without objection, the rule's been reviewed.",
+        67: "Seeing none, we are adjourned.",
+    }
+    tv = {i: say(CH, 0.1) for i in cue}
+    out, dbg = chair_step(tv, list(cue.values()), cue, {}, LIB, roster(tucker="chair"), ChairParams(role=True))
+    assert set(out) == {0, 19, 22, 67} and set(out.values()) == {TUCKER}
+    assert dbg["cue"] == 4
+
+    # Even when the first named chair turn starts late (pos=19), <3s turns on a pure
+    # chair label (3+ AUTO chair turns, zero conflicts) inherit the chair cleanly.
+    turns = [
+        SimpleNamespace(idx=3, diarization_label="A", start_ms=226000, end_ms=227100, text="Senator Love.", source_method="unknown"),
+        SimpleNamespace(idx=11, diarization_label="A", start_ms=318000, end_ms=318900, text="Representative Ladyman.", source_method="unknown"),
+        SimpleNamespace(idx=19, diarization_label="A", start_ms=471000, end_ms=484000, text=cue[19], source_method="unknown"),
+        SimpleNamespace(idx=22, diarization_label="A", start_ms=498000, end_ms=507000, text=cue[22], source_method="unknown"),
+        SimpleNamespace(idx=67, diarization_label="A", start_ms=1112000, end_ms=1128000, text=cue[67], source_method="unknown"),
+    ]
+    rows = [
+        {"segment_idx": i, "identity_key": TUCKER, "display_name": "Jane Tucker", "method": "chair", "tier": AUTO}
+        for i in (19, 22, 67)
+    ]
+    inherit_short(turns, rows, tv, LIB, set(), set(), {})
+    by_idx = {r["segment_idx"]: r for r in rows}
+    assert by_idx[3]["identity_key"] == TUCKER and by_idx[3]["method"] == "short-inherit"
+    assert by_idx[11]["identity_key"] == TUCKER and by_idx[11]["method"] == "short-inherit"

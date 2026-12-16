@@ -8,6 +8,8 @@ ingest_status=downloaded and no transcript_id is set yet.
 from __future__ import annotations
 
 import logging
+import re
+from collections.abc import Iterable
 from typing import Any
 
 import httpx
@@ -22,9 +24,51 @@ ASSEMBLYAI_BASE = "https://api.assemblyai.com/v2"
 # six words and 50 characters. Keep MAX_WORD_BOOST for the Universal-2 rollback
 # budget and existing worker call boundaries.
 DEFAULT_SPEECH_MODEL = "universal-3-pro"
+FALLBACK_SPEECH_MODEL = "universal-2"
 MAX_WORD_BOOST = 200
 MAX_CONTEXT_KEYTERMS = 1000
+MAX_KEYTERM_WORDS = 6
 MAX_KEYTERM_CHARS = 50
+
+
+def normalize_keyterms(
+    raw_terms: Iterable[object] | None,
+    *,
+    limit: int = MAX_CONTEXT_KEYTERMS,
+    word_budget: int | None = None,
+) -> list[str]:
+    """Normalize, validate, casefold-dedup, and bound AssemblyAI keyterms.
+
+    Invalid items (non-strings, blanks, >6 words, >50 chars) and
+    case-insensitive duplicates are filtered BEFORE applying ``limit`` (and
+    optional ``word_budget`` for Universal-2) so bad entries near the front
+    never displace valid terms later in the list.
+    """
+    if not raw_terms or limit <= 0:
+        return []
+    keyterms: list[str] = []
+    seen: set[str] = set()
+    words_used = 0
+    for raw in raw_terms:
+        if len(keyterms) >= limit:
+            break
+        if not isinstance(raw, str):
+            continue
+        term = " ".join(raw.split())
+        if not term or len(term) > MAX_KEYTERM_CHARS:
+            continue
+        words = len(term.split())
+        if not 1 <= words <= MAX_KEYTERM_WORDS:
+            continue
+        folded = term.casefold()
+        if folded in seen:
+            continue
+        if word_budget is not None and words_used + words > word_budget:
+            continue
+        keyterms.append(term)
+        seen.add(folded)
+        words_used += words
+    return keyterms
 
 # Standard Arkansas committee-procedure phrases the ASR routinely mishears
 # ("do you recognize her" for "you're recognized, sir"). Boosting them nudges
@@ -160,6 +204,38 @@ def _error_detail(r: httpx.Response) -> str:
     return str(body.get("error", "")).lower() if isinstance(body, dict) else ""
 
 
+def _error_excerpt(
+    r: httpx.Response,
+    *,
+    secrets: Iterable[str] = (),
+    max_chars: int = 200,
+) -> str:
+    """Concise, secret-redacted excerpt of a provider error for warning logs."""
+    raw = ""
+    try:
+        body = r.json()
+        if isinstance(body, dict) and body.get("error"):
+            raw = str(body["error"])
+    except ValueError:
+        pass
+    if not raw:
+        try:
+            raw = r.text or ""
+        except Exception:
+            raw = ""
+    text = " ".join(raw.split())
+    for secret in secrets:
+        if not secret:
+            continue
+        pattern = re.escape(secret)
+        if len(secret) < 4:
+            pattern = rf"\b{pattern}\b"
+        text = re.sub(pattern, "[redacted]", text, flags=re.IGNORECASE)
+    if len(text) > max_chars:
+        text = text[: max_chars - 3] + "..."
+    return text or "empty"
+
+
 # The header AssemblyAI sends the webhook secret in (api/assemblyai_webhook.py).
 WEBHOOK_HEADER = "X-StateGov-Webhook-Secret"
 
@@ -170,6 +246,8 @@ class AssemblyAIClient:
             raise AssemblyAIBlockedError("ASSEMBLYAI_API_KEY not set", cause=AUTH_BLOCKED)
         self.api_key = api_key
         self.headers = {"Authorization": api_key}
+        self.last_submit_model: str | None = None
+        self.last_submit_degraded: list[str] = []
 
     async def submit(
         self,
@@ -200,6 +278,8 @@ class AssemblyAIClient:
         95.6-99.7% cluster purity. Pass an int only for audio where the count is
         genuinely known.
         """
+        self.last_submit_model = None
+        self.last_submit_degraded = []
         model = (speech_model or DEFAULT_SPEECH_MODEL).strip() or DEFAULT_SPEECH_MODEL
         payload: dict[str, Any] = {
             "audio_url": audio_url,
@@ -220,64 +300,120 @@ class AssemblyAIClient:
             payload["webhook_auth_header_name"] = WEBHOOK_HEADER
             payload["webhook_auth_header_value"] = webhook_secret
         if word_boost:
-            keyterms: list[str] = []
-            seen: set[str] = set()
-            words_used = 0
-            word_budget = MAX_WORD_BOOST if model == "universal-2" else None
-            for raw in word_boost:
-                if len(keyterms) >= MAX_CONTEXT_KEYTERMS:
-                    break
-                term = " ".join(raw.split())
-                words = len(term.split())
-                if (
-                    not 1 <= words <= 6
-                    or len(term) > MAX_KEYTERM_CHARS
-                    or term.casefold() in seen
-                    or (word_budget is not None and words_used + words > word_budget)
-                ):
-                    continue
-                keyterms.append(term)
-                seen.add(term.casefold())
-                words_used += words
+            word_budget = MAX_WORD_BOOST if model == FALLBACK_SPEECH_MODEL else None
+            keyterms = normalize_keyterms(
+                word_boost,
+                limit=MAX_CONTEXT_KEYTERMS,
+                word_budget=word_budget,
+            )
             if keyterms:
                 payload["keyterms_prompt"] = keyterms
+
+        secrets = (self.api_key, webhook_secret or "", audio_url, webhook_url or "")
+        current_model = model
+        current_payload = payload
+        degraded: list[str] = []
+
         async with httpx.AsyncClient(timeout=30) as client:
-            r = await client.post(
-                f"{ASSEMBLYAI_BASE}/transcript",
-                json=payload,
-                headers=self.headers,
-            )
-            try:
-                r.raise_for_status()
-            except httpx.HTTPStatusError:
-                # Keep actionable field names, never arbitrary provider bodies,
-                # credential echoes or source URLs in stored ingest_error/logs.
-                detail = _error_detail(r)
-                if "balance" in detail and "negative" in detail:
-                    raise AssemblyAIBlockedError(
-                        f"submit HTTP {r.status_code}; reason=account_balance_negative",
-                        cause=BILLING_BLOCKED,
+            while True:
+                r = await client.post(
+                    f"{ASSEMBLYAI_BASE}/transcript",
+                    json=current_payload,
+                    headers=self.headers,
+                )
+                try:
+                    r.raise_for_status()
+                except httpx.HTTPStatusError:
+                    # Keep actionable field names, never arbitrary provider bodies,
+                    # credential echoes or source URLs in stored ingest_error.
+                    detail = _error_detail(r)
+                    if "balance" in detail and "negative" in detail:
+                        raise AssemblyAIBlockedError(
+                            f"submit HTTP {r.status_code}; reason=account_balance_negative",
+                            cause=BILLING_BLOCKED,
+                        ) from None
+                    cause = classify_account_block(r.status_code, detail)
+                    if cause is not None:
+                        raise AssemblyAIBlockedError(
+                            f"submit HTTP {r.status_code}; reason={cause}", cause=cause
+                        ) from None
+
+                    if r.status_code == 400:
+                        excerpt = _error_excerpt(r, secrets=secrets)
+                        if "keyterms_prompt" in current_payload or "word_boost" in current_payload:
+                            dropped = len(
+                                current_payload.get("keyterms_prompt")
+                                or current_payload.get("word_boost")
+                                or []
+                            )
+                            logger.warning(
+                                "AssemblyAI submit HTTP 400 (model=%s, keyterms=%d): %s; "
+                                "retrying once without keyterms",
+                                current_model,
+                                dropped,
+                                excerpt,
+                            )
+                            current_payload = {
+                                k: v
+                                for k, v in current_payload.items()
+                                if k not in ("keyterms_prompt", "word_boost", "boost_param")
+                            }
+                            degraded.append("dropped_keyterms")
+                            continue
+                        if current_payload.get("speech_models") == [DEFAULT_SPEECH_MODEL]:
+                            logger.warning(
+                                "AssemblyAI submit HTTP 400 (model=%s): %s; "
+                                "falling back once to %s",
+                                current_model,
+                                excerpt,
+                                FALLBACK_SPEECH_MODEL,
+                            )
+                            current_model = FALLBACK_SPEECH_MODEL
+                            current_payload = {
+                                **current_payload,
+                                "speech_models": [FALLBACK_SPEECH_MODEL],
+                            }
+                            degraded.append("fallback_universal_2")
+                            continue
+
+                    fields = [
+                        name
+                        for name in (
+                            "speech_models",
+                            "keyterms_prompt",
+                            "word_boost",
+                            "boost_param",
+                            "audio_url",
+                            "language_code",
+                            "speaker_labels",
+                        )
+                        if name in detail
+                    ]
+                    raise AssemblyAIError(
+                        f"submit HTTP {r.status_code}; fields={','.join(fields) or 'unspecified'}"
                     ) from None
-                cause = classify_account_block(r.status_code, detail)
-                if cause is not None:
-                    raise AssemblyAIBlockedError(
-                        f"submit HTTP {r.status_code}; reason={cause}", cause=cause
-                    ) from None
-                fields = [name for name in ("speech_models", "keyterms_prompt", "word_boost", "boost_param",
-                          "audio_url", "language_code", "speaker_labels") if name in detail]
-                raise AssemblyAIError(
-                    f"submit HTTP {r.status_code}; fields={','.join(fields) or 'unspecified'}"
-                ) from None
-            tid = r.json().get("id")
-            if not tid:
-                raise AssemblyAIError("submit returned no transcript id")
-            logger.info(
-                "AssemblyAI submitted: %s (model=%s, keyterms=%d)",
-                tid,
-                model,
-                len(payload.get("keyterms_prompt") or []),
-            )
-            return tid
+
+                tid = r.json().get("id")
+                if not tid:
+                    raise AssemblyAIError("submit returned no transcript id")
+                self.last_submit_model = current_model
+                self.last_submit_degraded = list(degraded)
+                if degraded:
+                    logger.info(
+                        "AssemblyAI submitted: %s (model=%s, keyterms=%d, degraded=%s)",
+                        tid,
+                        current_model,
+                        len(current_payload.get("keyterms_prompt") or []),
+                        ",".join(degraded),
+                    )
+                else:
+                    logger.info(
+                        "AssemblyAI submitted: %s (model=%s, keyterms=%d)",
+                        tid,
+                        current_model,
+                        len(current_payload.get("keyterms_prompt") or []),
+                    )
+                return tid
 
     async def fetch(self, transcript_id: str) -> dict[str, Any]:
         """Fetch transcript state (status: queued|processing|completed|error).

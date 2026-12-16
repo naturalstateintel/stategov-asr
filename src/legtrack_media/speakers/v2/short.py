@@ -32,12 +32,13 @@ def inherit_short(turns, rows, tv, entries, blocked, dropped, signals):
         template.pop("verification", None)
         voices = [tv[s.idx] for _, s in sources if s.idx in tv]
         centroid = unit(np.mean(voices, 0)) if voices else None
+        pure_chair = len(sources) >= 3 and any(named[t.idx]["method"] == "chair" for _, t in sources)
         for pos, s in group:
             i, duration = s.idx, s.end_ms - s.start_ms
             if (i in named or i in blocked or not 0 < duration < 3000 or not (s.text or "").strip()
                     or signals.get(i, {}).get("conflict") or signals.get(i, {}).get("text") not in (None, "", key)):
                 continue
-            if not (sources[0][0] < pos < sources[-1][0] or any(
+            if not (pure_chair or sources[0][0] < pos < sources[-1][0] or any(
                     abs(pos - p) <= 2 or max(s.start_ms - t.end_ms, t.start_ms - s.end_ms) <= 60000
                     for p, t in sources)):
                 continue

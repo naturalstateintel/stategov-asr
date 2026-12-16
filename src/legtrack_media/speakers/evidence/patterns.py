@@ -15,7 +15,20 @@ SELF_INTRO_NAME = re.compile(
     r"(?:(?:dr|mr|mrs|ms|prof|representative|senator|rep|sen)\.?\s+)?)"
     r"(?P<name>[A-Z][a-zA-Z'\u2019-]+(?:\s+[A-Z][a-zA-Z'\u2019-]+){1,2})\b"
 )
+# Direct witness self-intro at the very opening of a turn after an optional brief
+# greeting ("Craig Smith, Attorney for the Arkansas Department of Health.",
+# "Mason Bishop with WorkEd Consulting."). Requires explicit title/org cue.
+DIRECT_INTRO_NAME = re.compile(
+    r"^(?i:(?:(?:good\s+(?:morning|afternoon|evening)|hello|hi|yes(?:\s+(?:sir|ma['\u2019]?am))?|"
+    r"thank\s+you)(?:\s*,?\s*(?:mr\.?|mister|madam)?\s*(?:chair(?:man|woman|person)?|committee|members|everyone))?"
+    r"[,.\s]+){0,2})"
+    r"(?P<name>[A-Z][a-zA-Z'\u2019-]+(?:\s+[A-Z][a-zA-Z'\u2019-]+){1,2})"
+    r"(?=(?:,\s*(?i:(?:the\s+)?(?:(?:executive|deputy|assistant|associate|chief|general|senior|state)\s+){0,2}"
+    r"(?:attorney|counsel|director|secretary|commissioner|president|administrator|officer|manager|analyst|lobbyist|ceo|cfo))\b"
+    r"|\s+(?i:with|from|representing)\s+(?i:the\s+)?[A-Z]))"
+)
 INTRO_MAX_START = 160
+DIRECT_INTRO_MAX_START = 60
 
 # Truncate a captured name span at the first clause boundary.
 _BOUNDARY_WORDS = {
@@ -92,19 +105,26 @@ _NON_PERSON_NAME_TOKENS = {
     "county", "infrastructure", "investment", "jobs", "commission", "motor", "vehicle",
     "department", "division", "authority", "university", "college", "district", "association",
     "arkansas", "municipal", "agency", "bureau", "program", "appropriation", "project", "system", "board",
+    "good", "morning", "afternoon", "evening", "thank", "members", "committee",
 }
 
 
-def find_self_intro(text: str) -> tuple[str, int] | None:
-    """Return (clean_name, match_start) for a TRUSTED self-intro in `text`, else None.
-
-    Require a full name near the opening. Length alone does not imply a blob.
-    """
+def _match_self_intro(text: str) -> tuple[str, int, int] | None:
+    """Return (clean_name, match_start, name_end) for a trusted self-intro, else None."""
     if not text or ROLL_CALL_MARKERS.search(text):
         return None
     m = SELF_INTRO_NAME.search(text)
-    if not m or m.start() > INTRO_MAX_START:
-        return None
+    max_start = INTRO_MAX_START
+    if not m or m.start() > max_start:
+        m = DIRECT_INTRO_NAME.match(text)
+        max_start = DIRECT_INTRO_MAX_START
+        if not m or m.start("name") > max_start:
+            return None
+        match_start = m.start("name")
+        name_end = m.end("name")
+    else:
+        match_start = m.start()
+        name_end = m.end()
     name = extract_self_intro_name(m["name"])
     if (
         not name
@@ -113,30 +133,38 @@ def find_self_intro(text: str) -> tuple[str, int] | None:
         or any(t.lower().strip(".,'\u2019") in _NON_PERSON_NAME_TOKENS for t in name.split())
     ):
         return None
-    rest = text[m.end():]
+    rest = text[name_end:]
     if SELF_INTRO_NAME.search(rest) or _SECOND_PERSON.search(rest):
         return None
-    return name, m.start()
+    return name, match_start, name_end
+
+
+def find_self_intro(text: str) -> tuple[str, int] | None:
+    """Return (clean_name, match_start) for a TRUSTED self-intro in `text`, else None.
+
+    Require a full name near the opening. Length alone does not imply a blob.
+    """
+    hit = _match_self_intro(text)
+    return (hit[0], hit[1]) if hit else None
 
 
 _AFFILIATION = re.compile(
-    r"(?i:\b(?:with|representing|from|at|of)\s+(?:the\s+)?)"
+    r"(?i:\b(?:with|representing|from|at|of|for)\s+(?:the\s+)?)"
     r"(?P<org>[A-Z][\w'\u2019&-]*(?:\s+(?:[A-Z][\w'\u2019&-]*|of|and|&|the)){0,9})"
 )
 _TITLE = re.compile(
-    r"(?i:^[,.\s]*(?:i(?: am|['\u2019]m)\s+)?(?:the\s+)?"
-    r"((?:executive |deputy |assistant |chief )?(?:director|president|secretary|counsel|commissioner|officer|CEO|CFO|manager)))\b"
+    r"(?i:^[,.\s]*(?:i(?: am|['\u2019]m)\s+)?(?:here\s+(?:in\s+the\s+capacity\s+)?as\s+)?(?:the\s+)?"
+    r"((?:(?:executive|deputy|assistant|associate|chief|general|senior|state)\s+){0,2}"
+    r"(?:attorney|director|president|secretary|counsel|commissioner|officer|administrator|CEO|CFO|manager|analyst|lobbyist)))\b"
 )
 
 
 def intro_metadata(text: str) -> dict | None:
-    hit = find_self_intro(text)
+    hit = _match_self_intro(text)
     if not hit:
         return None
-    name, start = hit
-    match = SELF_INTRO_NAME.match(text, start)
-    assert match is not None
-    tail = text[match.end():match.end() + 140]
+    name, start, name_end = hit
+    tail = text[name_end:name_end + 160]
     title = _TITLE.match(tail)
     org = _AFFILIATION.search(tail)
     return {"stated_name": name, "stated_title": title[1] if title else None,

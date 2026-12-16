@@ -382,6 +382,10 @@ async def run_speaker_v2(
             from .live import apply_live
             stats["live"] = await apply_live(db, hearing.id, turn_rows, replace_v1=replace_v1, intros=intros)
             log.info("  speaker_v2 live: %s", stats["live"])
+            if intros:
+                from ...platform import upsert_hearing_people
+                stats["people_db_upsert"] = await upsert_hearing_people(hearing, intros)
+                log.info("  speaker_v2 people_db_upsert: %s", stats["people_db_upsert"])
         await db.execute(text(
             "UPDATE hearings SET post_processing_flags = "
             "COALESCE(post_processing_flags, '{}'::jsonb) || CAST(:flags AS jsonb) WHERE id=:id"

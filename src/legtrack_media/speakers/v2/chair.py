@@ -27,7 +27,8 @@ from .reader import _leg_names, leg_identity, resolve_leg
 
 INBOUND = re.compile(r"\b(?:Madam|Mr\.?|Mister)\s+Chair(?:man|woman|person)?\b", re.I)
 CUE = re.compile(
-    r"call(?:ing)? (?:this |the )?meeting to order|come to order|motion (?:to adjourn|is adopted|has been made)|"
+    r"call(?:ing)? (?:this |the )?(?:[a-z][a-z\s,&'-]{0,80}? )?to order|come to order|"
+    r"motion (?:to adjourn|is adopted|has been made)|"
     r"without objection|all (?:those )?in favor|motion (?:passes|carries|fails)|meeting is adjourned"
     r"|(?:stand|we are|we're) adjourned|next (?:item )?on (?:our|the) agenda|you(?:'re| are) recognized"
     r"|the chair (?:recognizes|sees)|any (?:other|further) questions|seeing none|chair sees a quorum", re.I)

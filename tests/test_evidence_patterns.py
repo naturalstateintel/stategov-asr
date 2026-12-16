@@ -75,3 +75,38 @@ def test_full_names_and_long_single_turns():
                  "This is House Bill 123.", "I am Representative Beck.", "This is Senate Resolution 4.",
                  "x " * 81 + "This is Jim Hudson.", "This is a new program."):
         assert find_self_intro(text) is None
+
+
+def test_direct_witness_intros_and_title_org_extraction():
+    from legtrack_media.speakers.evidence.patterns import intro_metadata
+
+    craig = intro_metadata(
+        "Craig Smith, Attorney for the Arkansas Department of Health. Committee members, appreciate your time."
+    )
+    assert craig is not None
+    assert craig["stated_name"] == "Craig Smith"
+    assert craig["stated_title"] == "Attorney"
+    assert craig["stated_org"] == "Arkansas Department of Health"
+
+    mason = intro_metadata("Good morning, Mr. Chair. Mason Bishop with WorkEd Consulting.")
+    assert mason is not None
+    assert mason["stated_name"] == "Mason Bishop"
+    assert mason["stated_org"] == "WorkEd Consulting"
+
+    pascal = intro_metadata(
+        "Good morning, committee. I'm Bill Pascal. I'm here in the capacity as the executive director "
+        "of the Arkansas Cannabis Industry Association."
+    )
+    assert pascal is not None
+    assert pascal["stated_name"] == "Bill Pascal"
+    assert pascal["stated_title"] == "executive director"
+    assert pascal["stated_org"] == "Arkansas Cannabis Industry Association"
+
+    # Negative guards: never capture titles/greetings/orgs as person names.
+    for bad in (
+        "Senator Love, with the Senate Health Committee.",
+        "Good Morning, Director of DHS.",
+        "Arkansas Department, Director of Health.",
+        "Thank you, Mr. Chairman. We have a bill today.",
+    ):
+        assert find_self_intro(bad) is None

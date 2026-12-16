@@ -1020,9 +1020,15 @@ async def transcribe_one_hearing(hearing: Hearing) -> str:
                     )
                 )
             return "submit_failed"
+        effective_model = getattr(client, "last_submit_model", None) or speech_model
+        degraded = list(getattr(client, "last_submit_degraded", None) or ())
         job = dict((hearing.post_processing_flags or {}).get(JOB_FLAG) or {})
         job["submitted_at"] = _utcnow().isoformat()
-        job["speech_model"] = speech_model
+        job["speech_model"] = effective_model
+        if degraded:
+            job["degraded"] = degraded
+        else:
+            job.pop("degraded", None)
         async with session_scope() as db:
             await db.execute(
                 update(Hearing)
@@ -1032,7 +1038,14 @@ async def transcribe_one_hearing(hearing: Hearing) -> str:
                     post_processing_flags=_with_job(hearing, job),
                 )
             )
-        log.info("  submitted (%s), will poll next cycle", speech_model)
+        if degraded:
+            log.info(
+                "  submitted (%s, degraded=%s), will poll next cycle",
+                effective_model,
+                ",".join(degraded),
+            )
+        else:
+            log.info("  submitted (%s), will poll next cycle", effective_model)
         return "submitted"
 
     # Poll existing transcript. Every non-terminal outcome (still queued, poll
