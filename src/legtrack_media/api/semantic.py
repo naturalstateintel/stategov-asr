@@ -15,12 +15,13 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import hidden_bills
+from .. import rate_limits
 from ..config import get_settings
 from ..db import get_session
 from ..dedup import content_duration_ms_for, replay_start_ms
@@ -88,10 +89,15 @@ async def widen_vector_scan(db: AsyncSession) -> None:
     await db.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
 
 
+SEMANTIC_SEARCH_WINDOW_S = 60.0
+SEMANTIC_SEARCH_PER_IP = 60
+
+
 @router.get(
     "/transcripts/search-semantic", response_model=SemanticTranscriptSearchOut
 )
 async def search_transcripts_semantic(
+    request: Request,
     db: DbSession,
     q: str = Query(..., min_length=2, max_length=500),
     jurisdiction: str | None = Query(
@@ -103,6 +109,11 @@ async def search_transcripts_semantic(
     ),
     limit: int = Query(10, ge=1, le=50),
 ) -> SemanticTranscriptSearchOut:
+    rate_limits.hit(
+        ("semantic_transcripts", rate_limits.client_ip(request)),
+        SEMANTIC_SEARCH_WINDOW_S,
+        SEMANTIC_SEARCH_PER_IP,
+    )
     settings = get_settings()
     try:
         qvec = await embed_query(q)
@@ -213,6 +224,7 @@ _MOMENT_SCAN_SQL = text(
 
 @router.get("/moments/search-semantic", response_model=SemanticMomentSearchOut)
 async def search_moments_semantic(
+    request: Request,
     db: DbSession,
     q: str = Query(..., min_length=2, max_length=500),
     jurisdiction: str | None = Query(
@@ -227,6 +239,11 @@ async def search_moments_semantic(
     """Clip-feed moments matching the query semantically, best-first. Same
     degradation contract as transcript semantic search: 503 when the query
     can't be embedded, and the app's aggregator drops the provider quietly."""
+    rate_limits.hit(
+        ("semantic_moments", rate_limits.client_ip(request)),
+        SEMANTIC_SEARCH_WINDOW_S,
+        SEMANTIC_SEARCH_PER_IP,
+    )
     settings = get_settings()
     try:
         qvec = await embed_query(q)

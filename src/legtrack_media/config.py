@@ -346,6 +346,9 @@ class Settings(BaseSettings):
     # Where the segmentation-3.0 ONNX model is cached (downloaded once, hash-checked).
     segment_model_dir: str = "./models/segmentation"
 
+    # Disable public /docs, /redoc, /openapi.json by default in production.
+    enable_openapi_docs: bool = False
+
     cors_origins: list[str] = Field(
         default_factory=lambda: [
             "http://localhost:3000",

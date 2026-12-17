@@ -22,6 +22,7 @@ from .api import (
     swipe,
 )
 from .config import get_settings
+from .security_headers import SecurityHeadersMiddleware
 from .live_provisional import run_loop as provisional_loop
 
 
@@ -66,10 +67,16 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     configure_app_logging()
     settings = get_settings()
+    docs_kwargs = (
+        {}
+        if settings.enable_openapi_docs
+        else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    )
     app = FastAPI(
         title="StateLeg Media API",
         version=__version__,
         lifespan=lifespan,
+        **docs_kwargs,
     )
     app.add_middleware(
         CORSMiddleware,
@@ -79,6 +86,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(SecurityHeadersMiddleware)
     app.include_router(health.router)
     app.include_router(internal.router, prefix="/internal")
     # Secret-header auth of its own (AssemblyAI never holds the service token).

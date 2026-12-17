@@ -6,6 +6,15 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _reset_media_rate_limits():
+    from legtrack_media import rate_limits
+
+    rate_limits.reset()
+    yield
+    rate_limits.reset()
+
+
+@pytest.fixture(autouse=True)
 def _no_hidden_bill_fetch(monkeypatch: pytest.MonkeyPatch):
     """Public reads ask platform-api for operator-hidden bills
     (legtrack_media.hidden_bills). No test may reach the network for it: the
