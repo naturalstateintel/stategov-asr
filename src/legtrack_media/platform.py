@@ -69,6 +69,7 @@ async def _fetch_all_legislators(jurisdiction: str | None = None) -> list[dict]:
     params: dict[str, object] = {
         "limit": 500,
         "jurisdiction": jurisdiction if jurisdiction else "ALL",
+        "roster": "all",
     }
     async with httpx.AsyncClient(timeout=15.0) as client:
         r = await client.get(f"{base}/api/legislators", params=params)

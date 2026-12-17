@@ -122,7 +122,7 @@ async def test_fetch_sends_jurisdiction_query_param(monkeypatch):
     calls = _install_http_recorder(monkeypatch)
     await platform._fetch_all_legislators("MS")
     assert calls[-1][0] == "http://platform.test/api/legislators"
-    assert calls[-1][1] == {"limit": 500, "jurisdiction": "MS"}
+    assert calls[-1][1] == {"limit": 500, "jurisdiction": "MS", "roster": "all"}
 
 
 async def test_fetch_sends_all_sentinel_when_unscoped(monkeypatch):
@@ -131,4 +131,4 @@ async def test_fetch_sends_all_sentinel_when_unscoped(monkeypatch):
     # which would silently drop MS legislators from id->name hydration.
     calls = _install_http_recorder(monkeypatch)
     await platform._fetch_all_legislators(None)
-    assert calls[-1][1] == {"limit": 500, "jurisdiction": "ALL"}
+    assert calls[-1][1] == {"limit": 500, "jurisdiction": "ALL", "roster": "all"}
