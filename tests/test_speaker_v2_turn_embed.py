@@ -52,3 +52,31 @@ def test_batched_vectors_match_one_at_a_time():
         assert np.allclose(np.linalg.norm(w, axis=1), 1, atol=1e-5)  # unit windows
         m = w.mean(0)
         assert np.allclose(tv[i], m / np.linalg.norm(m), atol=1e-5)  # turn = unit mean of windows
+
+
+def test_decode_memmap_caps_duration_and_cleans_temp_file(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from legtrack_media.speakers.v2 import turn_embed
+
+    captured_cmd = []
+    wav_data = np.linspace(-0.5, 0.5, 10 * SR, dtype=np.float32)
+
+    def fake_run(cmd, **kw):
+        captured_cmd.extend(cmd)
+        out_path = cmd[-1]
+        with open(out_path, "wb") as fp:
+            fp.write(wav_data.tobytes())
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(turn_embed.subprocess, "run", fake_run)
+    monkeypatch.setattr(turn_embed, "_get_classifier", lambda: FakeEncoder())
+    monkeypatch.setattr(turn_embed, "_download_audio", lambda url, d: d / "audio.mp3")
+
+    segs = [SimpleNamespace(idx=0, start_ms=0, end_ms=9_000)]
+    out = turn_embed.embed_turns("https://example.invalid/a.mp3", segs, tmp_dir=tmp_path)
+    assert 0 in out
+    assert "-t" in captured_cmd
+    t_val = float(captured_cmd[captured_cmd.index("-t") + 1])
+    assert t_val == 10.0
+    assert list(tmp_path.glob("turn_embed_*.f32")) == []

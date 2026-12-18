@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import subprocess
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -30,8 +31,26 @@ WIN_S = 8.0
 BATCH = 4
 
 
+def _decode_memmap(path: str, raw_path: Path, *, max_seconds: float | None = None) -> np.ndarray:
+    """One ffmpeg decode to 16 kHz mono float32 on disk, mapped read-only.
+
+    Capping at the last turn's end avoids decoding hours of trailing silence on
+    runaway streams, and memmapping keeps peak RAM flat instead of holding 2x
+    the full uncompressed waveform in stdout buffers.
+    """
+    cmd = ["ffmpeg", "-v", "error", "-i", path]
+    if max_seconds is not None and max_seconds > 0:
+        cmd += ["-t", f"{max_seconds:.3f}"]
+    cmd += ["-ac", "1", "-ar", str(SR), "-f", "f32le", "-y", str(raw_path)]
+    subprocess.run(cmd, capture_output=True, check=True, timeout=900)
+    size = raw_path.stat().st_size
+    if size < 4:
+        return np.empty(0, dtype=np.float32)
+    return np.memmap(raw_path, dtype=np.float32, mode="r", shape=(size // 4,))
+
+
 def _decode(path: str) -> np.ndarray:
-    """One ffmpeg decode to 16 kHz mono float32."""
+    """One ffmpeg decode to 16 kHz mono float32 (legacy helper)."""
     raw = subprocess.run(
         ["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],
         capture_output=True, check=True, timeout=900,
@@ -112,8 +131,17 @@ def embed_turns(audio_url: str, segments: list[Any], *, tmp_dir: Path | None = N
         return empty
     tmp = tmp_dir or Path(os.environ.get("TMPDIR", "/tmp")) / "media-audio"
     path = _download_audio(audio_url, tmp)
-    wav = _decode(str(path))
-    out = embed_waveform(wav, turns, classifier, return_windows=return_windows)
+    max_s = max(end_ms for _, _, end_ms in turns) / 1000.0 + 1.0
+    fd, raw_name = tempfile.mkstemp(prefix="turn_embed_", suffix=".f32", dir=str(tmp))
+    os.close(fd)
+    raw_path = Path(raw_name)
+    try:
+        wav = _decode_memmap(str(path), raw_path, max_seconds=max_s)
+        n_samples = len(wav)
+        out = embed_waveform(wav, turns, classifier, return_windows=return_windows)
+        del wav
+    finally:
+        raw_path.unlink(missing_ok=True)
     log.info("  speaker_v2: %d/%d turns embedded (%.0f min audio)",
-             len(out[0] if return_windows else out), len(turns), len(wav) / SR / 60)
+             len(out[0] if return_windows else out), len(turns), n_samples / SR / 60)
     return out
